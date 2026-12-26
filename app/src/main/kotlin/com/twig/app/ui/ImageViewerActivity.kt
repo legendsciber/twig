@@ -176,6 +176,12 @@ class ImageViewerActivity : TwigActivity() {
         b.image.pagePreview = preview@{ dir ->
             if ((currentLoading && !showingFirstFrame) || order.size < 2) return@preview null
             val file = images[order[neighborPos(dir)]]
+            if (OpenFiles.isVideo(file)) {
+                MediaPreviewCache.peek(file)?.let {
+                    return@preview b.image.bitmapPage(it, 1f, 0, zoomMode = ZoomableImageView.MODE_FIT)
+                }
+                return@preview null
+            }
             if (!OpenFiles.isImage(file)) return@preview null
             cache.get(file.path)?.let { return@preview pagePreview(it.image) }
             if (!playing && file.path in unreadableImages) failedPagePreview() else null
@@ -353,21 +359,50 @@ class ImageViewerActivity : TwigActivity() {
         pendingPage = null
         showingFirstFrame = false
         currentFailed = false
-        b.image.resetPaging()
         (animation?.drawable as? Animatable)?.stop()
         val idx = current
         val file = images[idx]
         val path = file.path
         updateTitle()
         if (OpenFiles.isVideo(file)) {
-            currentLoading = false
-            updateSpinner()
-            if (!videoHandoff) {
-                videoHandoff = true
-                launchPlayer(file)
+            fun launch() {
+                if (token != loadToken || isFinishing || isDestroyed) return
+                currentLoading = false
+                updateSpinner()
+                if (!videoHandoff) {
+                    videoHandoff = true
+                    launchPlayer(file)
+                }
+            }
+            val previewBitmap = MediaPreviewCache.peek(file)
+            if (slideAxis != null && b.image.drawable != null) {
+                val preview = previewBitmap?.let {
+                    b.image.bitmapPage(it, 1f, 0, zoomMode = ZoomableImageView.MODE_FIT)
+                }
+                if (preview != null) {
+                    b.image.slideToLoadedPage(direction, slideAxis, preview) { launch() }
+                } else {
+                    currentLoading = true
+                    updateSpinner()
+                    MediaPreviewCache.load(this, file) { bmp ->
+                        if (token != loadToken || isFinishing || isDestroyed) return@load
+                        if (bmp != null) {
+                            val page = b.image.bitmapPage(bmp, 1f, 0, zoomMode = ZoomableImageView.MODE_FIT)
+                            b.image.slideToLoadedPage(direction, slideAxis, page) { launch() }
+                        } else {
+                            launch()
+                        }
+                    }
+                }
+            } else {
+                if (previewBitmap != null) {
+                    b.image.setImage(previewBitmap, 1f, false, temporaryMode = ZoomableImageView.MODE_FIT)
+                }
+                launch()
             }
             return
         }
+        b.image.resetPaging()
 
         fun display(result: PageResult) {
             val failed = result == PageResult.Failed
@@ -458,6 +493,7 @@ class ImageViewerActivity : TwigActivity() {
     }
 
     /** A video is the next item in this folder list: continue in the video player with the same media sequence. */
+    @Suppress("DEPRECATION")
     private fun launchPlayer(file: XFile) {
         val sequence = order.map { images[it] }
         MediaPlayerActivity.start(
@@ -467,6 +503,7 @@ class ImageViewerActivity : TwigActivity() {
             media = sequence,
             mediaIndex = pos.coerceIn(0, sequence.lastIndex),
         )
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         finish()
     }
 
@@ -592,6 +629,12 @@ class ImageViewerActivity : TwigActivity() {
         lifecycleScope.launch {
             for (file in neighbors) {
                 if (token != loadToken) break
+                if (OpenFiles.isVideo(file)) {
+                    MediaPreviewCache.load(this@ImageViewerActivity, file) { bmp ->
+                        if (bmp != null && !isFinishing && !isDestroyed) b.image.invalidate()
+                    }
+                    continue
+                }
                 if (!OpenFiles.isImage(file)) continue
                 val path = file.path
                 if (cache.get(path) != null || path in unreadableImages || path in pageLoads || !prefetching.add(path)) continue

@@ -34,11 +34,17 @@ class PlayerSeekBarTest {
     private val seek get() = activity.findViewById<SeekBar>(R.id.seek)
     private val time get() = activity.findViewById<TextView>(R.id.tv_pos).text.toString()
     private val seeks = mutableListOf<Long>()
+    private var playing = true
+    private var playWhenReady = true
     private val player = Proxy.newProxyInstance(ExoPlayer::class.java.classLoader, arrayOf(ExoPlayer::class.java)) { _, method, args ->
         when (method.name) {
             "getCurrentPosition" -> PLAYING_AT
             "getDuration" -> DURATION
             "seekTo" -> { seeks += args!!.last() as Long; null }
+            "isPlaying" -> playing
+            "getPlayWhenReady" -> playWhenReady
+            "pause" -> { playing = false; playWhenReady = false; null }
+            "play" -> { playing = true; playWhenReady = true; null }
             else -> when (method.returnType) {
                 java.lang.Boolean.TYPE -> false
                 java.lang.Integer.TYPE -> 0
@@ -84,17 +90,33 @@ class PlayerSeekBarTest {
         assertEquals(PLAYING_AT.toInt(), seek.progress)
 
         touch(MotionEvent.ACTION_DOWN, 500f)
+        assertFalse("dragging pauses playback", playing)
         touch(MotionEvent.ACTION_MOVE, 750f)
         val held = seek.progress
         val heldTime = time
         assertTrue("the drag moved the thumb", held > DURATION / 2)
+        assertEquals("the dragged frame is sought live", held.toLong(), seeks.last())
 
         tick()
         assertEquals(held, seek.progress)
         assertEquals(heldTime, time)
+        assertFalse("playback stays paused while the thumb is held", playing)
 
         touch(MotionEvent.ACTION_UP, 750f)
-        assertEquals(listOf(held.toLong()), seeks)
+        assertTrue("releasing resumes playback", playing)
+        assertEquals(held.toLong(), seeks.last())
+    }
+
+    @Test fun `scrubbing while paused previews frames and stays paused`() {
+        playing = false
+        playWhenReady = false
+        touch(MotionEvent.ACTION_DOWN, 500f)
+        touch(MotionEvent.ACTION_MOVE, 750f)
+        val held = seek.progress
+        assertEquals(held.toLong(), seeks.last())
+        touch(MotionEvent.ACTION_UP, 750f)
+        assertFalse(playing)
+        assertEquals(held.toLong(), seeks.last())
     }
 
     @Test fun `the seek bar follows playback again after release`() {

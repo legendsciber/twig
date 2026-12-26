@@ -8,9 +8,13 @@ Update this reference in place when behavior changes.
 
 Viewers: `TextViewerActivity` / `HexViewerActivity` / `ImageViewerActivity` /
 `MediaPlayerActivity` (ExoPlayer + ffmpeg software audio decoding).
-In the video player, double-tapping the left or right half seeks backward or forward by
-5 seconds; horizontal swipes page through the folder's images and videos, handing images
-to `ImageViewerActivity` with the same sequence.
+In the video player, double-tapping the left or right third seeks backward or forward by
+5 seconds; double-tapping the middle cycles video zoom (1×–4×) and a two-finger pinch
+zooms/pans the picture with the same 1×–4× range. Dragging the seek bar pauses playback
+and seeks live so the frame under the finger previews, then resumes from the released
+position if it was playing before. Horizontal swipes slide in a preview of the adjacent
+photo or video (`MediaPreviewCache`) and switch on release: videos change in place, while
+images hand the same media sequence to `ImageViewerActivity`.
 
 Android property files such as `build.prop` open in the built-in text viewer
 with configuration syntax highlighting and can be edited when writable.
@@ -106,16 +110,18 @@ In best-fit mode its bottom edge can extend at most 1.2 subtitle line heights
 below the picture. This follows the current font size and scale.
 
 Image browsing from a folder, search results or external image opens includes both images
-and videos in the pane's order. Paging onto a video hands the same media sequence to
-`MediaPlayerActivity`; horizontal swipes in the video player page through that sequence,
-switching videos in place and opening images in `ImageViewerActivity`. Image-only slideshow
-scans still collect images recursively.
+and videos in the pane's order. Paging onto a video slides in its preview (video frame
+thumbnail) and hands the same media sequence to `MediaPlayerActivity`; horizontal swipes in
+the video player page through that sequence, switching videos in place and opening images
+in `ImageViewerActivity`. Image-only slideshow scans still collect images recursively.
 
 When paging or playing a slideshow, the image viewer reapplies the current double-tap
 zoom mode (fit, fill, or actual size) to each image. The new image is centered and
 its scale is calculated from its own dimensions, independent of the previous image's
-pinch zoom and pan. A horizontal or vertical drag pans the current image as far
-as its edge allows. A fling within a zoomed image continues panning with inertia
+pinch zoom and pan. Photo pinch zoom allows up to 4× the fit/actual base scale. A drag pans
+the current image as far as its edge allows. Only horizontal drags turn pages: vertical
+drags pan a zoomed image and never move to the previous/next item, and vertical flings are
+ignored by paging. A fling within a zoomed image continues panning with inertia
 and stops at the image edge. An outward drag that starts within 12 dp of the image edge
 moves the current and cached adjacent images together with a 12 dp gap. A short page drag
 returns to the current image unless released with a fling in the same direction.

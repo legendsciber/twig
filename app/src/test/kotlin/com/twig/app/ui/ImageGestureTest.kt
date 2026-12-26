@@ -124,6 +124,15 @@ class ImageGestureTest {
         assertEquals(0, pages)
     }
 
+    @Test fun `vertical swipe does not turn the page`() {
+        touch(MotionEvent.ACTION_DOWN, 200f to 350f)
+        idle(20)
+        touch(MotionEvent.ACTION_MOVE, 200f to 250f)
+        idle(20)
+        touch(MotionEvent.ACTION_UP, 200f to 100f)
+        assertEquals(0, pages)
+    }
+
     @Test fun `ordinary drag still pans and a fresh swipe can turn pages`() {
         image.applyViewport(floatArrayOf(.2f, .2f, .5f))
         val before = matrix()[Matrix.MTRANS_X]

@@ -213,7 +213,7 @@ After opening a video from the file list, tap the picture to show or hide the ti
 |---|---|---|
 | Title-bar Back arrow | Close the video page and save eligible playback progress. | — |
 | <img src="img/buttons/ic_play.svg" width="32" alt="Video play"> <img src="img/buttons/ic_pause.svg" width="32" alt="Video pause"> Play / Pause | Toggle playback. After a connection failure, tap Play to retry. | — |
-| Seek bar | Drag to preview a time; release to seek there. | — |
+| Seek bar | Touch and drag: playback pauses and the frame at the dragged position previews live; release seeks there and resumes if it was playing before. | — |
 | <img src="img/buttons/ic_subtitle.svg" width="32" alt="Video subtitles"> Subtitles | Choose Off, a discovered external subtitle or an embedded track. The dialog also adjusts text subtitle size and colour. | Turn subtitles off, or restore the previously used subtitle in this file. Does not restore if there is no previous choice. |
 | <img src="img/buttons/ic_audio_track.svg" width="32" alt="Video audio track"> Audio track | Choose a track or turn audio off. Unsupported tracks are labelled and cannot be selected. | Turn audio off / restore it, preferring the previous track and otherwise trying an available track. |
 | <img src="img/buttons/ic_scale.svg" width="32" alt="Video scaling"> Picture scaling | Cycle through Best fit → Crop to fill → Stretch. Best fit preserves the aspect ratio and whole picture; Crop preserves the ratio but may hide edges; Stretch may distort the ratio. | — |
@@ -229,9 +229,11 @@ When unlocked, video follows the rotation sensor even if Android auto-rotate is 
 | Gesture | Action |
 |---|---|
 | Tap the picture | Show / hide controls. |
-| Double-tap the left or right side of the picture | Seek backward / forward by 5 seconds. |
+| Double-tap the left or right third of the picture | Seek backward / forward by 5 seconds. |
+| Double-tap the middle of the picture | Cycle video zoom through 1× → 2× → 3× → 4× → 1×. |
+| Pinch with two fingers | Zoom the video up to 4× and pan it while pinching. |
 | Hold the playing picture for about half a second | Temporarily speed up playback; release to restore the previous speed. Choose the hold speed under Settings → Video playback. |
-| Swipe horizontally | Go to the previous / next media item in the folder, including both videos and images. Swiping left goes to the next item, swiping right to the previous one. |
+| Swipe horizontally | Slide in the preview of the previous / next media item in the folder (videos and images together) and switch to it on release. Swiping left goes to the next item, swiping right to the previous one. |
 | Swipe vertically on the left half | Up increases and down decreases this player window's brightness. |
 | Swipe vertically on the right half | Up increases and down decreases media volume. |
 
@@ -258,7 +260,7 @@ Tap the image to toggle controls; long-press it for the action menu. Controls hi
 | Icon / control | Tap | Long press |
 |---|---|---|
 | Checkbox | Check or uncheck the current image. Selection syncs with the file list when opened from it with selection enabled. | — |
-| <img src="img/buttons/ic_chevron_right.svg" width="32" alt="Image navigation arrow"> Previous / Next | Move through the folder's images and videos; Previous uses the reversed arrow. Horizontal swipes do the same, and landing on a video opens it in the video player. | — |
+| <img src="img/buttons/ic_chevron_right.svg" width="32" alt="Image navigation arrow"> Previous / Next | Move through the folder's images and videos; Previous uses the reversed arrow. Horizontal swipes slide in the adjacent photo or video preview (and landing on a video opens it in the video player); vertical swipes do not change pages. | — |
 | <img src="img/buttons/ic_play.svg" width="32" alt="Start slideshow"> <img src="img/buttons/ic_pause.svg" width="32" alt="Pause slideshow"> Play / Pause | Start or pause the slideshow. | — |
 | <img src="img/buttons/ic_shuffle.svg" width="32" alt="Slideshow shuffle"> Shuffle | Toggle random order. | — |
 | <img src="img/buttons/ic_fit_rotate.svg" width="32" alt="Auto-fit orientation"> Auto-fit | Toggle automatic image-orientation fitting. | — |

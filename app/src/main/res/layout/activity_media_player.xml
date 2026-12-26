@@ -9,13 +9,22 @@
         android:id="@+id/surface"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="center" />
+        android:layout_gravity="top|start" />
 
     <!-- Bitmap subtitle (PGS etc.) overlay, fills the screen, internally maps coordinates against the video display rectangle -->
     <com.twig.app.ui.BitmapCueView
         android:id="@+id/pgs_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
+
+    <!-- Drag/swipe preview of the adjacent photo or video; sits over the video but below the controls -->
+    <ImageView
+        android:id="@+id/page_preview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
 
     <!-- Audio mode: icon + filename -->
     <LinearLayout

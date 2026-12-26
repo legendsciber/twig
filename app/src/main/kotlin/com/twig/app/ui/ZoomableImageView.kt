@@ -168,6 +168,19 @@ class ZoomableImageView @JvmOverloads constructor(
         animatePageOffset(-direction * pageStride) { show() }
     }
 
+    /** True while a committed drag has already slid its preview fully into view and is waiting for the page change. */
+    fun hasSettledPagePreview(): Boolean = pageOffset != 0f && pageAnimator == null
+
+    /** Drop the sliding state while keeping the settled preview visible on screen. */
+    fun keepPagingPreview() {
+        val animator = pageAnimator
+        pageAnimator = null
+        animator?.cancel()
+        pageDrag = false
+        pageDistance = 0f
+        invalidate()
+    }
+
     private fun animatePageOffset(target: Float, onEnd: (Boolean) -> Unit) {
         val animator = ValueAnimator.ofFloat(pageOffset, target)
         pageAnimator = animator
@@ -229,7 +242,7 @@ class ZoomableImageView @JvmOverloads constructor(
 
     private val fitScale get() = if (imgW == 0f) 1f else minOf(width / imgW, height / imgH)
     private val cropScale get() = if (imgW == 0f) 1f else maxOf(width / imgW, height / imgH)
-    private val maxScale get() = maxOf(cropScale, actualScale) * if (vectorImage) 16f else 2f
+    private val maxScale get() = maxOf(cropScale, actualScale) * if (vectorImage) 16f else 4f
 
     /**
      * Zoom lower bound. ★ Cannot unconditionally use [fitScale]: under [MODE_FIT_ACTUAL]
@@ -278,8 +291,14 @@ class ZoomableImageView @JvmOverloads constructor(
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
             if (scaleGesture.isInProgress || e2.pointerCount > 1) return true
             if (pagePreview != null && !scaledTouch && !suppressLongPress && e1 != null) {
-                if (!pageDrag) pageHorizontal = abs(e2.x - e1.x) >= abs(e2.y - e1.y)
-                panOrPage(-dx, -dy)
+                val horizontal = abs(e2.x - e1.x) >= abs(e2.y - e1.y)
+                if (horizontal || pageDrag) {
+                    pageHorizontal = true
+                    panOrPage(-dx, -dy)
+                } else {
+                    // Vertical drags only pan a zoomed image; they never turn pages.
+                    tx -= dx; ty -= dy; clampAndApply(); notifyViewport()
+                }
             } else {
                 tx -= dx; ty -= dy; clampAndApply(); notifyViewport()
             }
@@ -289,21 +308,18 @@ class ZoomableImageView @JvmOverloads constructor(
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
             if (scaledTouch) return true // Scaling may already have ended while processing this UP.
             if (pageDrag) {
-                val velocity = if (pageHorizontal) vx else vy
-                val crossVelocity = if (pageHorizontal) vy else vx
-                if (velocity * pageDistance > 0 && abs(velocity) > maxOf(abs(crossVelocity), 500f)) {
+                if (vx * pageDistance > 0 && abs(vx) > maxOf(abs(vy), 500f)) {
                     settlePage(commit = true)
                 }
                 return true
             }
-            // Preserve panning when the image overflows along the swipe axis.
-            val horizontal = abs(vx) > abs(vy)
-            val velocity = if (horizontal) vx else vy
-            val fits = if (horizontal) imgW * scale <= width + 1f else imgH * scale <= height + 1f
-            val panned = if (horizontal) pannedHorizontally else pannedVertically
-            if (fits && !panned && abs(velocity) > 500f) {
-                onPage?.invoke(if (velocity > 0) -1 else 1, horizontal)
-                return true
+            // Only a horizontal fling on a horizontally fitting image turns the page.
+            if (abs(vx) > abs(vy) && abs(vx) > 500f) {
+                val fits = imgW * scale <= width + 1f
+                if (fits && !pannedHorizontally) {
+                    onPage?.invoke(if (vx > 0) -1 else 1, true)
+                    return true
+                }
             }
             return pagePreview != null && flingPan(vx, vy)
         }

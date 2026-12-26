@@ -328,6 +328,15 @@ object Thumbs {
      * already showing", not "wait for one to be generated". */
     fun cached(file: XFile): Bitmap? = mem.get(keyOf(file))
 
+    /** Blocking preview load for swipe/drag overlays; call from a worker thread. Reuses the thumbnail cache and pipeline. */
+    internal fun preview(ctx: Context, file: XFile): Bitmap? {
+        if (!canThumb(file)) return null
+        val key = keyOf(file)
+        mem.get(key)?.let { return it }
+        if (!eligible(ctx, file) || recentlyFailed(ctx, key)) return null
+        return runCatching { load(ctx, file, key) }.getOrNull()?.also { mem.put(key, it) }
+    }
+
     /** Whether this entry's source can provide its own cover (Jellyfin / Emby poster). */
     /** Source has its own cover (media-server poster); whether a directory produces an image and whether a file uses the poster aspect ratio both depend on this. */
     fun hasCover(f: XFile): Boolean =

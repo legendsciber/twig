@@ -28,6 +28,7 @@ import android.provider.Settings
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowManager
@@ -173,6 +174,16 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
     private var gestureStartVol = 0
     private val pageThresholdPx by lazy { 56f * resources.displayMetrics.density }
     private val seekStepMs = 5_000L
+    private var previewDirection = 0
+    private var previewTargetIndex = -1
+    private var previewLoadToken = 0
+    private var previewAnimating = false
+    private var hidePreviewOnFirstFrame = false
+    private var suppressTapAfterPinch = false
+    private var videoZoom = 1f
+    private var videoPanX = 0f
+    private var videoPanY = 0f
+    private var resumeAfterScrub = false
     private var orientationLocked = false
     private var speedBoosted = false // long-press to speed up; release to restore original speed
     private var speedBeforeBoost = 1f
@@ -321,13 +332,27 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
         }
         b.seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
-                if (fromUser) b.tvPos.text = fmt(p)
+                if (fromUser) {
+                    b.tvPos.text = fmt(p)
+                    if (scrubbing && prepared) player?.seekTo(p.toLong())
+                }
             }
-            override fun onStartTrackingTouch(s: SeekBar) { scrubbing = true }
+            override fun onStartTrackingTouch(s: SeekBar) {
+                scrubbing = true
+                handler.removeCallbacks(hideControls)
+                val p = player
+                resumeAfterScrub = p != null && (p.isPlaying || p.playWhenReady)
+                if (p != null && (p.isPlaying || p.playWhenReady)) p.pause()
+            }
             override fun onStopTrackingTouch(s: SeekBar) {
                 android.util.Log.d("twig", "player: seekTo requested ${s.progress}")
                 scrubbing = false
-                player?.seekTo(s.progress.toLong())
+                val p = player
+                val resume = resumeAfterScrub
+                resumeAfterScrub = false
+                p?.seekTo(s.progress.toLong())
+                if (resume) p?.play()
+                scheduleControlsHide()
             }
         })
 
@@ -536,6 +561,10 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
             }
             override fun onRenderedFirstFrame() {
                 android.util.Log.d("twig", "player: onRenderedFirstFrame pos=${p.currentPosition}")
+                if (hidePreviewOnFirstFrame) {
+                    hidePreviewOnFirstFrame = false
+                    fadeOutPagePreview()
+                }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (player !== p) return
@@ -620,6 +649,10 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
             override fun onPlayerError(error: PlaybackException) {
                 if (player !== p) return
                 android.util.Log.e("twig", "player: error ${error.errorCodeName}", error)
+                if (hidePreviewOnFirstFrame) {
+                    hidePreviewOnFirstFrame = false
+                    clearPagePreview()
+                }
                 handler.removeCallbacks(connectTimeout)
                 if (isNetworkFile() && isRetryableNetworkError(error)) {
                     sourceFailure(p, error)
@@ -909,12 +942,50 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
     private val edgeGuardPx by lazy { 24f * resources.displayMetrics.density }
 
     private fun setupGestures() {
+        val zoomDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                if (!isVideo || videoW == 0 || videoH == 0) return false
+                if (gesture == Gesture.PAGE) cancelPagePreview(animate = false)
+                gesture = Gesture.NONE
+                gesturePageDx = 0f
+                gesturePageFling = 0
+                if (speedBoosted) {
+                    speedBoosted = false
+                    player?.setPlaybackSpeed(speedBeforeBoost)
+                    b.tvSpeed.visibility = View.GONE
+                }
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val old = videoZoom
+                val next = (old * detector.scaleFactor).coerceIn(MIN_VIDEO_ZOOM, MAX_VIDEO_ZOOM)
+                val vw = b.root.width.toFloat()
+                val vh = b.root.height.toFloat()
+                if (vw <= 0f || vh <= 0f) return true
+                // Keep the picture point under the pinch focus anchored while zooming/pinching.
+                val px = (detector.focusX - vw / 2f - videoPanX) / old
+                val py = (detector.focusY - vh / 2f - videoPanY) / old
+                videoZoom = next
+                videoPanX = detector.focusX - vw / 2f - px * next
+                videoPanY = detector.focusY - vh / 2f - py * next
+                clampVideoPan()
+                resizeSurface()
+                showZoomHint()
+                return true
+            }
+        })
         val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean { toggleControls(); return true }
 
-            // Double tap left/right seeks 5 seconds in that direction; single tap still toggles controls.
+            // Double tap left/right seeks 5 seconds; the middle third toggles video zoom.
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                seekBy(if (e.x >= b.root.width / 2f) seekStepMs else -seekStepMs)
+                val w = b.root.width.toFloat()
+                when {
+                    e.x < w / 3f -> seekBy(-seekStepMs)
+                    e.x > w * 2f / 3f -> seekBy(seekStepMs)
+                    else -> toggleVideoZoom()
+                }
                 return true
             }
 
@@ -955,8 +1026,9 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
                 }
                 when (gesture) {
                     Gesture.PAGE -> {
-                        // Horizontal swipes change media instead of seeking; acted on release.
+                        // Horizontal swipes slide in the next/previous media preview; acted on release.
                         gesturePageDx = totalDx
+                        showPagePreview(totalDx)
                     }
                     Gesture.BRIGHT -> {
                         val v = (gestureStartBright - totalDy / b.root.height).coerceIn(0.01f, 1f)
@@ -987,10 +1059,26 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
             }
         })
         b.root.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) suppressTapAfterPinch = false
             if (ev.actionMasked == MotionEvent.ACTION_DOWN &&
                 (ev.x < edgeGuardPx || ev.x > b.root.width - edgeGuardPx)
             ) {
                 return@setOnTouchListener false
+            }
+            zoomDetector.onTouchEvent(ev)
+            if (ev.pointerCount > 1 || zoomDetector.isInProgress) {
+                suppressTapAfterPinch = true
+                if (gesture == Gesture.PAGE) cancelPagePreview(animate = false)
+                gesture = Gesture.NONE
+                gesturePageDx = 0f
+                gesturePageFling = 0
+                return@setOnTouchListener true
+            }
+            if (suppressTapAfterPinch) {
+                if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    suppressTapAfterPinch = false
+                }
+                return@setOnTouchListener true
             }
             detector.onTouchEvent(ev)
             if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
@@ -1011,6 +1099,35 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
         showGestureHint("${fmt(target.toInt())}  [${if (delta >= 0) "+" else ""}${delta}s]")
     }
 
+    private fun toggleVideoZoom() {
+        if (!isVideo || videoW == 0 || videoH == 0) return
+        val levels = floatArrayOf(1f, 2f, 3f, 4f)
+        videoZoom = levels.firstOrNull { it > videoZoom + 0.05f } ?: 1f
+        videoPanX = 0f
+        videoPanY = 0f
+        resizeSurface()
+        showZoomHint()
+    }
+
+    private fun showZoomHint() {
+        showGestureHint(getString(R.string.player_speed, fmtSpeed(videoZoom)), autoHide = true, holdMs = 800)
+    }
+
+    private fun clampVideoPan() {
+        val vw = b.root.width.toFloat()
+        val vh = b.root.height.toFloat()
+        if (vw <= 0f || vh <= 0f || videoW == 0 || videoH == 0) {
+            videoPanX = 0f
+            videoPanY = 0f
+            return
+        }
+        val (bw, bh) = baseSurfaceSize(vw, vh)
+        val maxX = ((bw * videoZoom - vw) / 2f).coerceAtLeast(0f)
+        val maxY = ((bh * videoZoom - vh) / 2f).coerceAtLeast(0f)
+        videoPanX = videoPanX.coerceIn(-maxX, maxX)
+        videoPanY = videoPanY.coerceIn(-maxY, maxY)
+    }
+
     private fun endGesture() = endGesture(commit = true)
 
     private fun endGesture(commit: Boolean) {
@@ -1019,14 +1136,7 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
             player?.setPlaybackSpeed(speedBeforeBoost)
             b.tvSpeed.visibility = View.GONE
         }
-        if (commit && gesture == Gesture.PAGE) {
-            val dir = when {
-                kotlin.math.abs(gesturePageDx) >= pageThresholdPx -> if (gesturePageDx < 0) 1 else -1
-                gesturePageFling != 0 -> gesturePageFling
-                else -> 0
-            }
-            if (dir != 0) b.root.post { navigateMedia(dir) }
-        }
+        if (gesture == Gesture.PAGE) finishPageGesture(commit)
         gesture = Gesture.NONE
         gesturePageDx = 0f
         gesturePageFling = 0
@@ -1227,6 +1337,9 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
      */
     private fun cycleScaleMode() {
         scaleMode = (scaleMode.coerceIn(0, 2) + 1) % 3
+        videoZoom = 1f
+        videoPanX = 0f
+        videoPanY = 0f
         resizeSurface()
         b.pgsView.invalidate()
         saveScaleMemo()
@@ -1851,26 +1964,43 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
         }
     }
 
+    private fun baseSurfaceSize(vw: Float, vh: Float): Pair<Int, Int> = when (scaleMode) {
+        SCALE_CROP -> { // preserve aspect ratio to fill the screen, crop the excess
+            val s = maxOf(vw / videoW, vh / videoH)
+            (videoW * s).toInt() to (videoH * s).toInt()
+        }
+        SCALE_FILL -> vw.toInt() to vh.toInt() // stretch to fill, doesn't preserve aspect
+        else -> { // best fit: show fully
+            val s = minOf(vw / videoW, vh / videoH)
+            (videoW * s).toInt() to (videoH * s).toInt()
+        }
+    }
+
     private fun resizeSurface() {
         if (videoW == 0 || videoH == 0) return
         val vw = b.root.width.toFloat(); val vh = b.root.height.toFloat()
         if (vw == 0f) return
-        val (w, h) = when (scaleMode) {
-            SCALE_CROP -> { // preserve aspect ratio to fill the screen, crop the excess (centered, FrameLayout clipping)
-                val s = maxOf(vw / videoW, vh / videoH)
-                (videoW * s).toInt() to (videoH * s).toInt()
+        val (bw, bh) = baseSurfaceSize(vw, vh)
+        clampVideoPan()
+        val w = (bw * videoZoom).toInt().coerceAtLeast(1)
+        val h = (bh * videoZoom).toInt().coerceAtLeast(1)
+        val left = ((vw - w) / 2f + videoPanX).toInt()
+        val top = ((vh - h) / 2f + videoPanY).toInt()
+        val lp = b.surface.layoutParams as? android.widget.FrameLayout.LayoutParams
+        if (lp != null) {
+            if (lp.width != w || lp.height != h || lp.leftMargin != left || lp.topMargin != top) {
+                lp.width = w
+                lp.height = h
+                lp.leftMargin = left
+                lp.topMargin = top
+                b.surface.layoutParams = lp
             }
-            SCALE_FILL -> vw.toInt() to vh.toInt() // stretch to fill, doesn't preserve aspect
-            else -> { // best fit: show fully
-                val s = minOf(vw / videoW, vh / videoH)
-                (videoW * s).toInt() to (videoH * s).toInt()
-            }
+        } else {
+            b.surface.layoutParams = b.surface.layoutParams.apply { width = w; height = h }
         }
-        b.surface.layoutParams = b.surface.layoutParams.apply { width = w; height = h }
-        b.surface.requestLayout()
         syncSubtitleInset()
-        // Bitmap subtitles are mapped to the video display rectangle (centered)
-        b.pgsView.setVideoRect((vw - w) / 2f, (vh - h) / 2f, w.toFloat(), h.toFloat())
+        // Bitmap subtitles are mapped to the displayed video rectangle (includes pinch zoom/pan).
+        b.pgsView.setVideoRect(left.toFloat(), top.toFloat(), w.toFloat(), h.toFloat())
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -1953,6 +2083,7 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
         }
         mediaList = files.toList()
         mediaIndex = if (index in mediaList.indices && sameMedia(mediaList[index], file)) index else match
+        preloadNeighborPreviews()
     }
 
     /** Openers without a pane list (external intents, "Open as", history) still discover the folder in the background. */
@@ -1978,10 +2109,182 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun openMediaImage(index: Int) {
         if (index !in mediaList.indices) return
         ImageViewerActivity.start(this, mediaList, index, allowSelect = false)
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         finish()
+    }
+
+    private fun neighborIndex(delta: Int): Int {
+        if (mediaList.size < 2 || mediaIndex !in mediaList.indices) return -1
+        return (mediaIndex + delta + mediaList.size) % mediaList.size
+    }
+
+    private fun preloadNeighborPreviews() {
+        if (!isVideo || mediaList.size < 2 || mediaIndex !in mediaList.indices) return
+        val prev = mediaList[neighborIndex(-1)]
+        val next = mediaList[neighborIndex(1)]
+        for (f in listOf(prev, next)) {
+            if (OpenFiles.isImage(f) || OpenFiles.isVideo(f)) MediaPreviewCache.load(this, f)
+        }
+    }
+
+    /** Slide the next/previous item's preview in under the finger while a horizontal page gesture is active. */
+    private fun showPagePreview(dx: Float) {
+        if (!isVideo || previewAnimating) return
+        val dir = when {
+            dx < 0f -> 1
+            dx > 0f -> -1
+            else -> 0
+        }
+        if (dir == 0) return
+        val index = neighborIndex(dir)
+        if (index !in mediaList.indices) return
+        val width = b.root.width.toFloat()
+        if (width <= 0f) return
+        val file = mediaList[index]
+        if (previewDirection != dir || previewTargetIndex != index) {
+            previewDirection = dir
+            previewTargetIndex = index
+            val token = ++previewLoadToken
+            val cached = MediaPreviewCache.peek(file)
+            b.pagePreview.setImageBitmap(cached)
+            if (cached == null) {
+                MediaPreviewCache.load(this, file) { bmp ->
+                    if (token != previewLoadToken || previewDirection != dir || previewTargetIndex != index) return@load
+                    if (bmp != null) b.pagePreview.setImageBitmap(bmp)
+                }
+            }
+        }
+        b.pagePreview.visibility = View.VISIBLE
+        b.pagePreview.alpha = 1f
+        b.pagePreview.translationX = if (dir == 1) {
+            (width + dx).coerceIn(0f, width)
+        } else {
+            (-width + dx).coerceIn(-width, 0f)
+        }
+    }
+
+    private fun finishPageGesture(commit: Boolean) {
+        if (!isVideo || previewDirection == 0 || previewTargetIndex !in mediaList.indices) {
+            if (b.pagePreview.visibility == View.VISIBLE) cancelPagePreview(animate = false)
+            return
+        }
+        if (previewAnimating) return
+        if (!commit) {
+            cancelPagePreview(animate = true)
+            return
+        }
+        val dx = gesturePageDx
+        val dir = when {
+            kotlin.math.abs(dx) >= pageThresholdPx -> if (dx < 0f) 1 else -1
+            gesturePageFling != 0 -> gesturePageFling
+            else -> 0
+        }
+        if (dir == 0) {
+            cancelPagePreview(animate = true)
+            return
+        }
+        val index = neighborIndex(dir)
+        if (index !in mediaList.indices) {
+            cancelPagePreview(animate = true)
+            return
+        }
+        if (previewDirection != dir || previewTargetIndex != index) {
+            // Quick fling whose direction changed late: prepare that side's preview before sliding it in.
+            previewDirection = dir
+            previewTargetIndex = index
+            val file = mediaList[index]
+            val token = ++previewLoadToken
+            val cached = MediaPreviewCache.peek(file)
+            b.pagePreview.setImageBitmap(cached)
+            if (cached == null) {
+                MediaPreviewCache.load(this, file) { bmp ->
+                    if (token == previewLoadToken && bmp != null) b.pagePreview.setImageBitmap(bmp)
+                }
+            }
+            b.pagePreview.visibility = View.VISIBLE
+            b.pagePreview.alpha = 1f
+            b.pagePreview.translationX = if (dir == 1) b.root.width.toFloat() else -b.root.width.toFloat()
+        }
+        previewAnimating = true
+        b.pagePreview.animate()
+            .translationX(0f)
+            .setDuration(180L)
+            .withEndAction {
+                previewAnimating = false
+                completePagePreview(index)
+            }
+            .start()
+    }
+
+    private fun completePagePreview(index: Int) {
+        val next = mediaList.getOrNull(index)
+        if (next == null) {
+            clearPagePreview()
+            return
+        }
+        when {
+            OpenFiles.isVideo(next) -> {
+                hidePreviewOnFirstFrame = true
+                switchMedia(index, next)
+            }
+            OpenFiles.isImage(next) -> openMediaImage(index)
+            else -> clearPagePreview()
+        }
+    }
+
+    private fun cancelPagePreview(animate: Boolean) {
+        if (b.pagePreview.visibility != View.VISIBLE) {
+            previewDirection = 0
+            previewTargetIndex = -1
+            return
+        }
+        previewLoadToken++
+        b.pagePreview.animate().cancel()
+        if (!animate) {
+            clearPagePreview()
+            return
+        }
+        previewAnimating = true
+        val dir = previewDirection
+        val width = b.root.width.toFloat()
+        b.pagePreview.animate()
+            .translationX(if (dir == 1) width else -width)
+            .setDuration(160L)
+            .withEndAction {
+                previewAnimating = false
+                clearPagePreview()
+            }
+            .start()
+    }
+
+    private fun clearPagePreview() {
+        previewLoadToken++
+        previewDirection = 0
+        previewTargetIndex = -1
+        previewAnimating = false
+        b.pagePreview.animate().cancel()
+        b.pagePreview.visibility = View.GONE
+        b.pagePreview.setImageDrawable(null)
+        b.pagePreview.translationX = 0f
+        b.pagePreview.alpha = 1f
+    }
+
+    private fun fadeOutPagePreview() {
+        if (b.pagePreview.visibility != View.VISIBLE) return
+        previewLoadToken++
+        previewAnimating = true
+        b.pagePreview.animate()
+            .alpha(0f)
+            .setDuration(120L)
+            .withEndAction {
+                previewAnimating = false
+                clearPagePreview()
+            }
+            .start()
     }
 
     private fun switchMedia(index: Int, next: XFile) {
@@ -2205,6 +2508,11 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
         episodeCompleted = false
         file = next
         mediaIndex = mediaList.indexOfFirst { sameMedia(it, file) }
+        videoZoom = 1f
+        videoPanX = 0f
+        videoPanY = 0f
+        resizeSurface()
+        preloadNeighborPreviews()
         resumeFrom = 0
         b.toolbar.title = file.name
         @Suppress("DEPRECATION") setTaskDescription(ActivityManager.TaskDescription(file.name))
@@ -2408,6 +2716,8 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
         const val SCALE_BEST_FIT = 0 // original aspect ratio, shown in full
         const val SCALE_CROP = 1     // preserve aspect, crop to fill
         const val SCALE_FILL = 2     // stretch to fill
+        private const val MAX_VIDEO_ZOOM = 4f
+        private const val MIN_VIDEO_ZOOM = 1f
         /** Upper bound for waiting on the remote resume position: beyond this, start from the beginning — don't let one network hiccup become "stuck on the loading spinner forever". */
         private const val RESUME_TIMEOUT_MS = 2500L
         private const val CONTROLS_HIDE_DELAY = 10_000L
