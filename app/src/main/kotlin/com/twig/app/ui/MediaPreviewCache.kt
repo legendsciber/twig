@@ -55,13 +55,15 @@ internal object MediaPreviewCache {
         }.apply { isDaemon = true; name = "twig-preview" }.start()
     }
 
-    private fun generate(ctx: Context, file: XFile): Bitmap? = when {
-        OpenFiles.isImage(file) && (file.scheme == "file" || file.scheme == "saf") -> {
-            val decoded = decodeImage(ctx, file) ?: return null
-            scaleDown(decoded.bmp, MAX_EDGE)
+    private fun generate(ctx: Context, file: XFile): Bitmap? {
+        return when {
+            OpenFiles.isImage(file) && (file.scheme == "file" || file.scheme == "saf") -> {
+                val decoded = decodeImage(ctx, file) ?: return null
+                scaleDown(decoded.bmp, MAX_EDGE)
+            }
+            OpenFiles.isImage(file) || OpenFiles.isVideo(file) -> Thumbs.preview(ctx, file)
+            else -> null
         }
-        OpenFiles.isImage(file) || OpenFiles.isVideo(file) -> Thumbs.preview(ctx, file)
-        else -> null
     }
 
     private fun scaleDown(src: Bitmap, maxEdge: Int): Bitmap {
