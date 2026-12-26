@@ -1,0 +1,2 @@
+- Builds are now signed with the fork's persistent signing key, so future releases can be installed as updates over each other.
+- One-time note: releases up to 1.21.0 used temporary CI debug keys. Back up your data, uninstall the old build once, then install this release.

@@ -10,7 +10,7 @@ that library is **not** free software, and §2.2 applies to `full` only. `libre`
 are common to both, including libnfs in the default builds.
 
 This file inventories every third-party component Twig uses, as of
-**1.21.0 (versionCode 340)**. Keep it in sync when dependencies change.
+**1.21.1 (versionCode 341)**. Keep it in sync when dependencies change.
 
 ---
 

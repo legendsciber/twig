@@ -79,8 +79,8 @@ android {
         applicationId = "com.twig.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 340
-        versionName = "1.21.0"
+        versionCode = 341
+        versionName = "1.21.1"
         vectorDrawables.useSupportLibrary = true
         languages?.let { resourceConfigurations += it }
         // AGP rejects having both `ndk.abiFilters` and `splits.abi` set at once, so
@@ -120,8 +120,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Sign debug builds with the configured fork key too when keystore.properties
+            // exists, so debug and release APKs keep one stable signature across CI runs.
+            keystoreProps?.let { signingConfig = signingConfigs.getByName("release") }
+        }
         release {
-            isMinifyEnabled = true          // R8 code obfuscation / shrinking
+            isMinifyEnabled = true          // R8 code obfuscation + shrinking
             isShrinkResources = true        // resource shrinking
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

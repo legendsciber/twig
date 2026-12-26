@@ -30,10 +30,31 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.1.0" "ndk;26.1.10909125" "cmake;3.22.1"
 
+      - name: Configure persistent signing key
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing SIGNING_KEYSTORE_BASE64 repository secret"
+            exit 1
+          fi
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/fork-release.p12"
+          cat > "$GITHUB_WORKSPACE/keystore.properties" <<EOF
+          storeFile=$GITHUB_WORKSPACE/fork-release.p12
+          storePassword=$SIGNING_STORE_PASSWORD
+          keyAlias=$SIGNING_KEY_ALIAS
+          keyPassword=$SIGNING_KEY_PASSWORD
+          EOF
+          chmod 600 "$GITHUB_WORKSPACE/fork-release.p12" "$GITHUB_WORKSPACE/keystore.properties"
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build libre debug and release APKs
-        run: ./gradlew :app:compileLibreDebugUnitTestKotlin :app:assembleLibreDebug :app:assembleLibreRelease -PdebugSign=true --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+        run: ./gradlew :app:compileLibreDebugUnitTestKotlin :app:assembleLibreDebug :app:assembleLibreRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Prepare APK files
         run: |
@@ -70,7 +91,7 @@ jobs:
           cat > release-notes.md <<'EOF'
           Fork release of Twig (libre flavor, GPL-3.0-only; source in this repository).
 
-          APKs are signed with the Android debug key for sideloading and cannot upgrade over an official Twig installation. Back up your data before switching.
+          APKs are signed with this fork's persistent signing key so future releases install as updates over each other. Releases up to 1.21.0 used temporary CI keys: back up your data and uninstall that build once before installing this release. They still cannot upgrade over an official Twig installation.
 
           ## Changes / Değişiklikler
           - Video player: swipe left/right to page through the folder's videos and photos with slide-in previews; double-tap the left/right third to seek 5 seconds; double-tap the middle or pinch to zoom the video (1x-4x).
