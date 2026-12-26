@@ -73,10 +73,12 @@ jobs:
           APKs are signed with the Android debug key for sideloading and cannot upgrade over an official Twig installation. Back up your data before switching.
 
           ## Changes / Değişiklikler
-          - Video player: swipe left/right to move through the folder's videos and photos; double-tap left/right to seek 5 seconds backward/forward.
-          - Image viewer: swipes now include videos in folder order and hand off to the video player; the video player hands photos back to the image viewer with the same sequence.
-          - Video oynatıcı: sağa/sola kaydırma klasördeki video ve fotoğraflar arasında gezinir; sağ/sol tarafa çift dokunma 5 saniye ileri/geri sarar.
-          - Fotoğraf görüntüleyici: kaydırma sırası klasördeki videoları da içerir ve videoya geçince oynatıcıyı açar; oynatıcıdan fotoğrafa geçince aynı sırayla görüntüleyici açılır.
+          - Video player: swipe left/right to page through the folder's videos and photos with slide-in previews; double-tap the left/right third to seek 5 seconds; double-tap the middle or pinch to zoom the video (1x-4x).
+          - Seek bar: dragging pauses playback and previews the frame under your finger live; releasing seeks there and resumes.
+          - Image viewer: videos are included in folder order with slide previews, vertical swipes no longer page, and photo pinch zoom reaches further.
+          - Video oynatıcı: sağa/sola kaydırma klasördeki video ve fotoğrafları önizlemeli olarak geçer; sol/sağ üçe çift dokunma 5 saniye sarar; ortaya çift dokunma veya iki parmakla pinch videoyu yakınlaştırır (1x-4x).
+          - İlerleme çubuğu: basılı tutup sürüklerken video duraklar ve parmağınızın altındaki kare canlı görünür; bırakınca oradan devam eder.
+          - Fotoğraf görüntüleyici: videolar klasör sırasına önizlemeli olarak dahil edilir, yukarı/aşağı kaydırma sayfa değiştirmez ve fotoğraf pinch zoom üst sınırı artırıldı.
           EOF
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.apk --repo "$GITHUB_REPOSITORY" --clobber
