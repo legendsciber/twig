@@ -82,17 +82,28 @@ object OpenDispatch {
             BuiltIn.IMAGE -> openImage(ctx, file)
             BuiltIn.PLAYLIST -> openM3u(ctx, file)
             BuiltIn.AUDIO -> openAudio(ctx, file)
-            BuiltIn.VIDEO -> MediaPlayerActivity.start(ctx, file)
+            BuiltIn.VIDEO -> openVideo(ctx, file)
             null -> HexViewerActivity.start(ctx, file)
         }
     }
 
-    /** Local images also bring along siblings in the same directory, sorted by the pane's order, so swiping left/right pages through them; non-local sources just show this one. */
+    /** Local images also bring along same-directory images and videos in pane order for left/right paging; non-local sources just show this one. */
     private fun openImage(ctx: Context, file: XFile) {
-        val siblings = localSiblings(ctx, file) { OpenFiles.isImage(it) }
-        val index = siblings.indexOfFirst { it.path == file.path }.coerceAtLeast(0)
+        val siblings = localSiblings(ctx, file) { isMediaFile(it) }.ifEmpty { listOf(file) }
+        val index = siblings.indexOfFirst { sameMedia(it, file) }.coerceAtLeast(0)
         // No file tree to sync selection with here, so don't show the "Select" entry.
-        ImageViewerActivity.start(ctx, siblings.ifEmpty { listOf(file) }, index, allowSelect = false)
+        ImageViewerActivity.start(ctx, siblings, index, allowSelect = false)
+    }
+
+    /** Local videos also carry same-directory images and videos so horizontal swipes page through the folder. */
+    private fun openVideo(ctx: Context, file: XFile) {
+        val siblings = localSiblings(ctx, file) { isMediaFile(it) }
+        if (siblings.isEmpty()) {
+            MediaPlayerActivity.start(ctx, file)
+            return
+        }
+        val index = siblings.indexOfFirst { sameMedia(it, file) }.coerceAtLeast(0)
+        MediaPlayerActivity.start(ctx, file, media = siblings, mediaIndex = index)
     }
 
     /**

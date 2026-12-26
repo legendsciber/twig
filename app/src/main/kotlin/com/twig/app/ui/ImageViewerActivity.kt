@@ -65,8 +65,11 @@ class ImageViewerActivity : TwigActivity() {
 
     private lateinit var b: ActivityImageViewerBinding
 
-    private var images = mutableListOf<XFile>()  // original discovery order; only appended, never reordered — source of truth for real index
+    // Images and videos in folder order; only appended, never reordered — source of truth for real index.
+    // Selecting a video hands off to MediaPlayerActivity with the same list so swipes continue across both types.
+    private var images = mutableListOf<XFile>()
     private var order = mutableListOf<Int>()     // playback order (when shuffled, a permutation of images' indices)
+    private var videoHandoff = false
     private var pos = 0                          // position within order; current = order[pos] is the real index
     private var shuffle = false
     private var playing = false
@@ -173,6 +176,7 @@ class ImageViewerActivity : TwigActivity() {
         b.image.pagePreview = preview@{ dir ->
             if ((currentLoading && !showingFirstFrame) || order.size < 2) return@preview null
             val file = images[order[neighborPos(dir)]]
+            if (!OpenFiles.isImage(file)) return@preview null
             cache.get(file.path)?.let { return@preview pagePreview(it.image) }
             if (!playing && file.path in unreadableImages) failedPagePreview() else null
         }
@@ -355,6 +359,15 @@ class ImageViewerActivity : TwigActivity() {
         val file = images[idx]
         val path = file.path
         updateTitle()
+        if (OpenFiles.isVideo(file)) {
+            currentLoading = false
+            updateSpinner()
+            if (!videoHandoff) {
+                videoHandoff = true
+                launchPlayer(file)
+            }
+            return
+        }
 
         fun display(result: PageResult) {
             val failed = result == PageResult.Failed
@@ -442,6 +455,19 @@ class ImageViewerActivity : TwigActivity() {
             else if (result != null && !explicit) unreadableImages.add(path)
             display(page)
         }
+    }
+
+    /** A video is the next item in this folder list: continue in the video player with the same media sequence. */
+    private fun launchPlayer(file: XFile) {
+        val sequence = order.map { images[it] }
+        MediaPlayerActivity.start(
+            this,
+            file,
+            asVideo = true,
+            media = sequence,
+            mediaIndex = pos.coerceIn(0, sequence.lastIndex),
+        )
+        finish()
     }
 
     private fun loadPage(file: XFile, explicit: Boolean, firstFrame: Decoded? = null): Deferred<PageResult?> {
@@ -566,6 +592,7 @@ class ImageViewerActivity : TwigActivity() {
         lifecycleScope.launch {
             for (file in neighbors) {
                 if (token != loadToken) break
+                if (!OpenFiles.isImage(file)) continue
                 val path = file.path
                 if (cache.get(path) != null || path in unreadableImages || path in pageLoads || !prefetching.add(path)) continue
                 updateSpinner()

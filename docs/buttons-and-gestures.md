@@ -229,9 +229,9 @@ When unlocked, video follows the rotation sensor even if Android auto-rotate is 
 | Gesture | Action |
 |---|---|
 | Tap the picture | Show / hide controls. |
-| Double-tap the picture | Play / pause; the left and right parts do the same thing. |
+| Double-tap the left or right side of the picture | Seek backward / forward by 5 seconds. |
 | Hold the playing picture for about half a second | Temporarily speed up playback; release to restore the previous speed. Choose the hold speed under Settings → Video playback. |
-| Swipe horizontally | Left seeks backward; right seeks forward. Preview the target time and release to seek. |
+| Swipe horizontally | Go to the previous / next media item in the folder, including both videos and images. Swiping left goes to the next item, swiping right to the previous one. |
 | Swipe vertically on the left half | Up increases and down decreases this player window's brightness. |
 | Swipe vertically on the right half | Up increases and down decreases media volume. |
 
@@ -258,7 +258,7 @@ Tap the image to toggle controls; long-press it for the action menu. Controls hi
 | Icon / control | Tap | Long press |
 |---|---|---|
 | Checkbox | Check or uncheck the current image. Selection syncs with the file list when opened from it with selection enabled. | — |
-| <img src="img/buttons/ic_chevron_right.svg" width="32" alt="Image navigation arrow"> Previous / Next | Change images; Previous uses the reversed arrow. Horizontal swipes also change images. | — |
+| <img src="img/buttons/ic_chevron_right.svg" width="32" alt="Image navigation arrow"> Previous / Next | Move through the folder's images and videos; Previous uses the reversed arrow. Horizontal swipes do the same, and landing on a video opens it in the video player. | — |
 | <img src="img/buttons/ic_play.svg" width="32" alt="Start slideshow"> <img src="img/buttons/ic_pause.svg" width="32" alt="Pause slideshow"> Play / Pause | Start or pause the slideshow. | — |
 | <img src="img/buttons/ic_shuffle.svg" width="32" alt="Slideshow shuffle"> Shuffle | Toggle random order. | — |
 | <img src="img/buttons/ic_fit_rotate.svg" width="32" alt="Auto-fit orientation"> Auto-fit | Toggle automatic image-orientation fitting. | — |

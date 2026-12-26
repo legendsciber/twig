@@ -146,6 +146,23 @@ class MediaEpisodeSkipTest {
         assertTrue(playing)
     }
 
+    @Test fun `double tap seek steps five seconds and clamps to the media bounds`() {
+        setup()
+        fun seek(delta: Long) = ReflectionHelpers.callInstanceMethod<Unit>(activity, "seekBy",
+            ReflectionHelpers.ClassParameter.from(Long::class.javaPrimitiveType!!, delta))
+        position = 10_000
+        seek(5_000)
+        assertEquals(listOf(15_000L), seeks)
+        position = 1_000
+        seek(-5_000)
+        assertEquals(listOf(15_000L, 0L), seeks)
+        position = 1_798_000
+        seek(5_000)
+        assertEquals(listOf(15_000L, 0L, 1_800_000L), seeks)
+        val binding = ReflectionHelpers.getField<ActivityMediaPlayerBinding>(activity, "b")
+        assertTrue(binding.tvGesture.text.contains("+5s"))
+    }
+
     @Test fun `single video uses native repeat only while looping without skip marks`() {
         setup()
         ReflectionHelpers.setField(activity, "loopVideo", true)

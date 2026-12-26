@@ -8,6 +8,9 @@ Update this reference in place when behavior changes.
 
 Viewers: `TextViewerActivity` / `HexViewerActivity` / `ImageViewerActivity` /
 `MediaPlayerActivity` (ExoPlayer + ffmpeg software audio decoding).
+In the video player, double-tapping the left or right half seeks backward or forward by
+5 seconds; horizontal swipes page through the folder's images and videos, handing images
+to `ImageViewerActivity` with the same sequence.
 
 Android property files such as `build.prop` open in the built-in text viewer
 with configuration syntax highlighting and can be edited when writable.
@@ -101,6 +104,12 @@ use their original colors. The display compositor controls physical luminance.
 The text overlay keeps an 8 dp minimum gap above the viewport bottom or visible controls.
 In best-fit mode its bottom edge can extend at most 1.2 subtitle line heights
 below the picture. This follows the current font size and scale.
+
+Image browsing from a folder, search results or external image opens includes both images
+and videos in the pane's order. Paging onto a video hands the same media sequence to
+`MediaPlayerActivity`; horizontal swipes in the video player page through that sequence,
+switching videos in place and opening images in `ImageViewerActivity`. Image-only slideshow
+scans still collect images recursively.
 
 When paging or playing a slideshow, the image viewer reapplies the current double-tap
 zoom mode (fit, fill, or actual size) to each image. The new image is centered and

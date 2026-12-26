@@ -926,15 +926,19 @@ class PaneFragment : Fragment() {
             OpenDispatch.BuiltIn.TEXT -> TextViewerActivity.start(requireContext(), file)
             OpenDispatch.BuiltIn.IMAGE -> {
                 val origin = treeNode?.let(viewModel::imageOrigin)
-                val (images, index) = origin?.let { it.images to it.startIndex } ?: viewModel.imageSiblings(file)
-                openImages(images, index, origin, revealImageOnReturn)
+                val (media, index) = origin?.let { it.images to it.startIndex } ?: viewModel.mediaSiblings(file)
+                openImages(media, index, origin, revealImageOnReturn)
             }
             // xapk/apks/apkm: base + splits in one zip, which the system installer cannot
             // take. Streamed into a PackageInstaller session instead, see ApkBundleInstall.
             OpenDispatch.BuiltIn.BUNDLE -> ApkBundleInstall.start(requireContext(), file)
             OpenDispatch.BuiltIn.AUDIO -> openAudio(file)
             OpenDispatch.BuiltIn.PLAYLIST -> openM3u(file, fromIndex)
-            OpenDispatch.BuiltIn.VIDEO -> MediaPlayerActivity.start(requireContext(), file)
+            OpenDispatch.BuiltIn.VIDEO -> {
+                val origin = treeNode?.let(viewModel::imageOrigin)
+                val (media, index) = origin?.let { it.images to it.startIndex } ?: viewModel.mediaSiblings(file)
+                MediaPlayerActivity.start(requireContext(), file, media = media, mediaIndex = index)
+            }
             // No built-in viewer: pop the system resolver directly (with "Just once / Always"); if nothing can open it, fall back to the Open as menu.
             else -> if (!OpenFiles.openWith(requireContext(), file)) showOpenAsMenu(file, revealImageOnReturn = revealImageOnReturn)
         }
@@ -974,7 +978,10 @@ class PaneFragment : Fragment() {
                     openImages(listOf(file), 0, treeNode?.let(viewModel::imageOrigin), revealImageOnReturn)
                 }
                 OpenDispatch.BuiltIn.AUDIO -> openAudio(file)
-                OpenDispatch.BuiltIn.VIDEO -> MediaPlayerActivity.start(ctx, file, asVideo = true)
+                OpenDispatch.BuiltIn.VIDEO -> {
+                    val (media, index) = viewModel.mediaSiblings(typed ?: file)
+                    MediaPlayerActivity.start(ctx, file, asVideo = true, media = media, mediaIndex = index)
+                }
                 else -> if (!OpenFiles.openWith(ctx, file)) showOpenAsMenu(file, revealImageOnReturn = revealImageOnReturn)
             }
         }

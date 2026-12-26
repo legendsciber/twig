@@ -141,6 +141,10 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
     /** Series queue (episodes of the same show, in order); empty when not computable, in which case the two buttons are not shown. */
     private var queue: List<XFile> = emptyList()
     private var queueIndex = -1
+    private var queueGeneration = 0
+    /** Folder media (images and videos) for horizontal swipe paging; same sequence shared with the image viewer. */
+    private var mediaList: List<XFile> = emptyList()
+    private var mediaIndex = -1
     private var skipMarks = EpisodeSkip()
     private var headApplied = false
     private var skippedEnding = false
@@ -160,13 +164,15 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
     private var pendingHolder: SurfaceHolder? = null
     private var startedReported = false
 
-    // Gestures: horizontal swipe to seek / left-side vertical swipe for brightness / right-side vertical swipe for volume
-    private enum class Gesture { NONE, SEEK, BRIGHT, VOL }
+    // Gestures: horizontal swipe pages media / left-side vertical swipe for brightness / right-side vertical swipe for volume
+    private enum class Gesture { NONE, PAGE, BRIGHT, VOL }
     private var gesture = Gesture.NONE
-    private var gestureSeekTo = -1
-    private var gestureStartPos = 0
+    private var gesturePageDx = 0f
+    private var gesturePageFling = 0
     private var gestureStartBright = 0.5f
     private var gestureStartVol = 0
+    private val pageThresholdPx by lazy { 56f * resources.displayMetrics.density }
+    private val seekStepMs = 5_000L
     private var orientationLocked = false
     private var speedBoosted = false // long-press to speed up; release to restore original speed
     private var speedBeforeBoost = 1f
@@ -242,7 +248,7 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
                 if (prepared) {
                     if (applyEpisodeSkip()) return
                     val pos = it.currentPosition.toInt()
-                    if (gesture != Gesture.SEEK && !scrubbing) { b.seek.progress = pos; b.tvPos.text = fmt(pos) }
+                    if (!scrubbing) { b.seek.progress = pos; b.tvPos.text = fmt(pos) }
                     updateSubtitle(pos)
                     // Periodically persist progress: onPause covers normal exit, this covers "process killed directly by the system"
                     if (it.isPlaying && SystemClock.elapsedRealtime() - lastSaveAt > 10_000) saveProgress()
@@ -272,6 +278,9 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
             "video/*" -> true
             else -> intent.getBooleanExtra(EXTRA_AS_VIDEO, false) || OpenFiles.isVideo(file)
         }
+        val pending = pendingMedia
+        pendingMedia = null
+        if (isVideo && pending != null) adoptMedia(pending.files, pending.index)
 
         manualLoopOverride = savedInstanceState?.takeIf { it.containsKey("loop_video") }?.getBoolean("loop_video")
         if (isVideo) autoLoopVideoLimitMs = Prefs.autoLoopVideoSeconds(this) * 1_000L
@@ -396,6 +405,7 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
         listOf(b.btnPlay, b.btnSubtitle, b.btnAudioTrack, b.btnScale).forEach { it.isEnabled = true }
         loadMemo()
         loadQueue()
+        if (mediaList.isEmpty()) loadMediaSiblings()
         // Progress owned by the backend must be loaded before the first frame.
         remote = RemoteProgress.of(this, file)
         if (intent.getBooleanExtra(EXTRA_FROM_START, false)) {
@@ -894,21 +904,23 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
 
     /** The left and right edges are reserved for the system's edge-back gesture; touches inside
      *  this width aren't processed at all (not fed to the gesture detector) to avoid fighting
-     *  the system gesture — not just fast-forward/rewind, but also single/double taps on these
-     *  edges are let through. */
+     *  the system gesture — not just media paging and 5-second seeks, but also single/double
+     *  taps on these edges are let through. */
     private val edgeGuardPx by lazy { 24f * resources.displayMetrics.density }
 
     private fun setupGestures() {
         val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean { toggleControls(); return true }
 
-            // Double-tap anywhere on the screen is play/pause: splitting left/right into three-step
-            // seek is too easy to trigger by accident (horizontal swipe seek works better anyway)
-            override fun onDoubleTap(e: MotionEvent): Boolean { toggle(); return true }
+            // Double tap left/right seeks 5 seconds in that direction; single tap still toggles controls.
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                seekBy(if (e.x >= b.root.width / 2f) seekStepMs else -seekStepMs)
+                return true
+            }
 
             /** Holding ≈0.5s: temporarily speed up playback; on release ([endGesture]) restore original speed. */
             override fun onLongPress(e: MotionEvent) {
-                if (gesture != Gesture.NONE || speedBoosted) return // already seeking/adjusting brightness, don't steal
+                if (gesture != Gesture.NONE || speedBoosted) return // already paging/adjusting, don't steal
                 val p = player?.takeIf { prepared && it.isPlaying } ?: return
                 speedBoosted = true
                 speedBeforeBoost = p.playbackParameters.speed
@@ -919,35 +931,32 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
             }
 
             override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
-                if (speedBoosted) return true // micro-movements while speeding up shouldn't turn into seek/brightness gestures
+                if (speedBoosted) return true // micro-movements while speeding up shouldn't trigger other gestures
                 val start = e1 ?: return false
                 val totalDx = e2.x - start.x
                 val totalDy = e2.y - start.y
                 if (gesture == Gesture.NONE) {
                     if (kotlin.math.abs(totalDx) < 24 && kotlin.math.abs(totalDy) < 24) return false
                     gesture = when {
-                        kotlin.math.abs(totalDx) > kotlin.math.abs(totalDy) -> Gesture.SEEK
+                        kotlin.math.abs(totalDx) > kotlin.math.abs(totalDy) -> Gesture.PAGE
                         start.x < b.root.width / 2f -> Gesture.BRIGHT
                         else -> Gesture.VOL
                     }
-                    gestureStartPos = player?.takeIf { prepared }?.currentPosition?.toInt() ?: 0
-                    gestureStartBright = window.attributes.screenBrightness.takeIf { it >= 0f }
-                        ?: runCatching {
-                            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
-                        }.getOrDefault(0.5f)
-                    gestureStartVol = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    if (gesture == Gesture.PAGE) {
+                        gesturePageDx = 0f
+                        gesturePageFling = 0
+                    } else {
+                        gestureStartBright = window.attributes.screenBrightness.takeIf { it >= 0f }
+                            ?: runCatching {
+                                Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
+                            }.getOrDefault(0.5f)
+                        gestureStartVol = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    }
                 }
                 when (gesture) {
-                    Gesture.SEEK -> {
-                        val dur = player?.takeIf { prepared }?.duration?.toInt() ?: return true
-                        // full screen width = ±90 seconds
-                        val target = (gestureStartPos + (totalDx / b.root.width * 90_000).toInt())
-                            .coerceIn(0, dur)
-                        gestureSeekTo = target
-                        val delta = (target - gestureStartPos) / 1000
-                        showGestureHint("${fmt(target)}  [${if (delta >= 0) "+" else ""}${delta}s]")
-                        b.seek.progress = target
-                        b.tvPos.text = fmt(target)
+                    Gesture.PAGE -> {
+                        // Horizontal swipes change media instead of seeking; acted on release.
+                        gesturePageDx = totalDx
                     }
                     Gesture.BRIGHT -> {
                         val v = (gestureStartBright - totalDy / b.root.height).coerceIn(0.01f, 1f)
@@ -966,6 +975,16 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
                 }
                 return true
             }
+
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (gesture == Gesture.PAGE &&
+                    kotlin.math.abs(velocityX) > kotlin.math.abs(velocityY) &&
+                    kotlin.math.abs(velocityX) >= 500f
+                ) {
+                    gesturePageFling = if (velocityX < 0) 1 else -1
+                }
+                return gesture == Gesture.PAGE
+            }
         })
         b.root.setOnTouchListener { _, ev ->
             if (ev.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -974,20 +993,43 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
                 return@setOnTouchListener false
             }
             detector.onTouchEvent(ev)
-            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) endGesture()
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                endGesture(commit = ev.actionMasked == MotionEvent.ACTION_UP)
+            }
             true
         }
     }
 
-    private fun endGesture() {
-        if (gesture == Gesture.SEEK && gestureSeekTo >= 0) player?.takeIf { prepared }?.seekTo(gestureSeekTo.toLong())
+    /** Seek relative to the current position, clamped to the media bounds, with the same target hint as the old drag seek. */
+    private fun seekBy(deltaMs: Long) {
+        val p = player?.takeIf { prepared } ?: return
+        val dur = p.duration
+        if (dur == C.TIME_UNSET || dur <= 0) return
+        val target = (p.currentPosition + deltaMs).coerceIn(0L, dur)
+        p.seekTo(target)
+        val delta = deltaMs / 1000
+        showGestureHint("${fmt(target.toInt())}  [${if (delta >= 0) "+" else ""}${delta}s]")
+    }
+
+    private fun endGesture() = endGesture(commit = true)
+
+    private fun endGesture(commit: Boolean) {
         if (speedBoosted) {
             speedBoosted = false
             player?.setPlaybackSpeed(speedBeforeBoost)
             b.tvSpeed.visibility = View.GONE
         }
+        if (commit && gesture == Gesture.PAGE) {
+            val dir = when {
+                kotlin.math.abs(gesturePageDx) >= pageThresholdPx -> if (gesturePageDx < 0) 1 else -1
+                gesturePageFling != 0 -> gesturePageFling
+                else -> 0
+            }
+            if (dir != 0) b.root.post { navigateMedia(dir) }
+        }
         gesture = Gesture.NONE
-        gestureSeekTo = -1
+        gesturePageDx = 0f
+        gesturePageFling = 0
         handler.removeCallbacks(hideHint)
         handler.postDelayed(hideHint, 300)
     }
@@ -1861,16 +1903,20 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
      * no button than a button that does something random when tapped.
      */
     private fun loadQueue() {
+        val target = file
+        val generation = ++queueGeneration
         Thread {
-            val q = runCatching { computeQueue() }.getOrElse { e ->
+            val q = runCatching { computeQueue(target) }.getOrElse { e ->
                 android.util.Log.w("twig", "player: queue failed: ${e.message}")
                 emptyList()
             }
-            val idx = q.indexOfFirst { it.scheme == file.scheme && it.path == file.path }
+            val idx = q.indexOfFirst { sameMedia(it, target) }
             runOnUiThread {
-                // The user may have manually skipped an episode before we finished computing;
-                // in that case don't overwrite with this stale result
-                if (isFinishing || isDestroyed || queue.isNotEmpty()) return@runOnUiThread
+                // The user may have manually skipped an episode or switched files before we finished
+                // computing; in that case don't overwrite with this stale result.
+                if (isFinishing || isDestroyed || generation != queueGeneration ||
+                    queue.isNotEmpty() || !sameMedia(file, target)
+                ) return@runOnUiThread
                 if (idx < 0) return@runOnUiThread // current episode not in the queue = bad computation, treat as none
                 queue = q
                 queueIndex = idx
@@ -1881,13 +1927,75 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
         }.apply { isDaemon = true; name = "twig-queue" }.start()
     }
 
-    private fun computeQueue(): List<XFile> {
-        val fs = runCatching { FsRegistry.of(file) }.getOrNull() ?: return emptyList()
-        (fs as? com.twig.core.EpisodeSeries)?.episodesOf(file)?.let { return it }
-        val parent = runCatching { fs.resolve(file.parentPath) }.getOrNull() ?: return emptyList()
+    private fun computeQueue(target: XFile = file): List<XFile> {
+        val fs = runCatching { FsRegistry.of(target) }.getOrNull() ?: return emptyList()
+        (fs as? com.twig.core.EpisodeSeries)?.episodesOf(target)?.let { return it }
+        val parent = runCatching { fs.resolve(target.parentPath) }.getOrNull() ?: return emptyList()
         val sibs = runCatching { fs.list(parent) }.getOrNull()
             ?.filter { !it.isDir && OpenFiles.isVideo(it) } ?: return emptyList()
-        return com.twig.app.Episodes.queueOf(file, sibs)
+        return com.twig.app.Episodes.queueOf(target, sibs)
+    }
+
+    // ---- Folder media paging ----
+
+    /** Adopt the media sequence (images and videos) passed by a pane or the image viewer. */
+    private fun adoptMedia(files: List<XFile>, index: Int) {
+        if (!isVideo || files.isEmpty()) {
+            mediaList = emptyList()
+            mediaIndex = -1
+            return
+        }
+        val match = files.indexOfFirst { sameMedia(it, file) }
+        if (match < 0) {
+            mediaList = emptyList()
+            mediaIndex = -1
+            return
+        }
+        mediaList = files.toList()
+        mediaIndex = if (index in mediaList.indices && sameMedia(mediaList[index], file)) index else match
+    }
+
+    /** Openers without a pane list (external intents, "Open as", history) still discover the folder in the background. */
+    private fun loadMediaSiblings() {
+        val target = file
+        Thread {
+            val files = runCatching { mediaSiblings(this, target) }.getOrElse { emptyList() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !sameMedia(file, target) || mediaList.isNotEmpty()) return@runOnUiThread
+                adoptMedia(files, files.indexOfFirst { sameMedia(it, target) })
+            }
+        }.apply { isDaemon = true; name = "twig-media-list" }.start()
+    }
+
+    /** Swipe left (delta = +1) / right (delta = -1) through the folder's videos and photos. */
+    private fun navigateMedia(delta: Int) {
+        if (!isVideo || mediaList.size < 2 || mediaIndex !in mediaList.indices) return
+        val index = (mediaIndex + delta + mediaList.size) % mediaList.size
+        val next = mediaList[index]
+        when {
+            OpenFiles.isVideo(next) -> switchMedia(index, next)
+            OpenFiles.isImage(next) -> openMediaImage(index)
+        }
+    }
+
+    private fun openMediaImage(index: Int) {
+        if (index !in mediaList.indices) return
+        ImageViewerActivity.start(this, mediaList, index, allowSelect = false)
+        finish()
+    }
+
+    private fun switchMedia(index: Int, next: XFile) {
+        if (sameMedia(next, file)) return
+        val existing = queue.indexOfFirst { sameMedia(it, next) }
+        if (existing >= 0) {
+            queueIndex = existing
+        } else {
+            queue = emptyList()
+            queueIndex = -1
+        }
+        playFile(next)
+        mediaIndex = index
+        if (existing < 0) loadQueue()
     }
 
     /** When there's no previous/next episode in the queue, hide the corresponding button to avoid dead taps. */
@@ -2042,7 +2150,7 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
     /** Stop this ticker only when switching episodes. */
     private fun applyEpisodeSkip(): Boolean {
         val p = player ?: return false
-        if (skipScope() == null || scrubbing || gesture == Gesture.SEEK || !p.isPlaying ||
+        if (skipScope() == null || scrubbing || gesture == Gesture.PAGE || !p.isPlaying ||
             !p.isCurrentMediaItemSeekable || p.duration <= 0 || p.duration == C.TIME_UNSET) return false
         if (!headApplied) {
             headApplied = true
@@ -2070,6 +2178,12 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
      */
     private fun playAt(index: Int) {
         val next = queue.getOrNull(index) ?: return
+        queueIndex = index
+        playFile(next)
+    }
+
+    /** Shared in-place switch for episode buttons and folder media swipes; keeps the surface and player activity. */
+    private fun playFile(next: XFile) {
         stopRetries()
         retryPolicy.reset()
         playbackWanted = true
@@ -2088,14 +2202,14 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
         fsSrc = null
         if (old != null) Thread { runCatching { old.close() } }.apply { isDaemon = true }.start()
 
-        queueIndex = index
         episodeCompleted = false
         file = next
+        mediaIndex = mediaList.indexOfFirst { sameMedia(it, file) }
         resumeFrom = 0
         b.toolbar.title = file.name
         @Suppress("DEPRECATION") setTaskDescription(ActivityManager.TaskDescription(file.name))
         syncQueueButtons()
-        // The previous episode's subtitles must not survive into this one: stale `cues` keep
+        // The previous file's subtitles must not survive into this one: stale `cues` keep
         // being rendered until the new file is parsed, and they also make `onTracksChanged`
         // believe an external subtitle is already in charge.
         cues = emptyList()
@@ -2313,15 +2427,28 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
         private const val EXTRA_HISTORY_CONNECTION = "historyConnection"
         private const val EXTRA_INDEX_SOURCE = "indexSource"
 
+        private class PendingMedia(val files: List<XFile>, val index: Int)
+        @Volatile private var pendingMedia: PendingMedia? = null
+
         /** [asVideo]: the user chose "View as video" — treat the file as video whatever its
          * extension says. An extension no extractor claims leaves the container to sniffing,
          * which is what such a file needs anyway; and there is no episode queue: its siblings are judged
-         * by extension, so the file is not among them. */
-        fun start(context: Context, file: XFile, asVideo: Boolean = false, fromStart: Boolean = false) {
+         * by extension, so the file is not among them. [media] carries the folder's image/video
+         * sequence for horizontal swipe paging (in-process, never through the binder). */
+        fun start(
+            context: Context,
+            file: XFile,
+            asVideo: Boolean = false,
+            fromStart: Boolean = false,
+            media: List<XFile>? = null,
+            mediaIndex: Int = -1,
+        ) {
+            pendingMedia = media?.takeIf { it.isNotEmpty() }?.let { PendingMedia(it.toList(), mediaIndex) }
             context.startActivity(playerIntent(context, file, asVideo, fromStart))
         }
 
         fun startAsMedia(context: Context, file: XFile, video: Boolean) {
+            pendingMedia = null
             context.startActivity(playerIntent(context, file, asVideo = video, fromStart = false).apply {
                 putExtra(EXTRA_FALLBACK_MIME, if (video) "video/*" else "audio/*")
             })
@@ -2329,6 +2456,7 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
 
         /** Start immediately; the activity resolves the connection and real metadata behind its spinner. */
         fun startRecent(context: Context, mark: PlaybackMark, fromStart: Boolean = false) {
+            pendingMedia = null
             val pending = XFile("file", mark.path, isDir = false, displayName = mark.name)
             context.startActivity(playerIntent(context, pending, asVideo = true, fromStart = fromStart).apply {
                 putExtra(EXTRA_HISTORY_CONNECTION, mark.connLabel)
@@ -2336,6 +2464,7 @@ class MediaPlayerActivity : TwigActivity(), SurfaceHolder.Callback {
         }
 
         internal fun startIndexed(context: Context, file: XFile, source: com.twig.app.index.FileIndexSource?) {
+            pendingMedia = null
             context.startActivity(playerIntent(context, file, asVideo = true, fromStart = false).apply {
                 // An empty source identifies a local system media-library result.
                 putExtra(EXTRA_INDEX_SOURCE, source?.id.orEmpty())

@@ -1360,14 +1360,14 @@ class PaneViewModel(app: Application) : AndroidViewModel(app) {
         return file.parentPath.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
     }
 
-    /** Image list of [file]'s directory + this file's index in it (used by the image viewer to page left/right). */
-    fun imageSiblings(file: XFile): Pair<List<XFile>, Int> {
+    /** Image and video list of [file]'s directory + this file's index in it (used by viewers to page left/right). */
+    fun mediaSiblings(file: XFile): Pair<List<XFile>, Int> {
         // Match what's actually on screen: hidden files are also excluded from paging;
-        // if the target itself isn't in the list (a hidden item opened from elsewhere), fall back to a single-image view.
-        val images = visible(children[siblingsKey(file)]).filter { !it.isDir && OpenFiles.isImage(it) }
+        // if the target itself isn't in the list (a hidden item opened from elsewhere), fall back to a single-item view.
+        val media = visible(children[siblingsKey(file)]).filter { isMediaFile(it) }
             .takeIf { l -> l.any { it.path == file.path } } ?: listOf(file)
-        val idx = images.indexOfFirst { it.path == file.path }.coerceAtLeast(0)
-        return images to idx
+        val idx = media.indexOfFirst { it.path == file.path }.coerceAtLeast(0)
+        return media to idx
     }
 
     /** Keep viewer paging and return navigation tied to the exact tree occurrence, including search results. */
@@ -1381,7 +1381,7 @@ class PaneViewModel(app: Application) : AndroidViewModel(app) {
         val parent = if (position >= 0) (position - 1 downTo 0).firstOrNull { rows[it].depth < node.depth } else null
         val end = if (parent != null) (parent + 1 until rows.size).firstOrNull { rows[it].depth <= rows[parent].depth } ?: rows.size else 0
         val siblings = if (parent != null) rows.subList(parent + 1, end).filterIsInstance<FileNode>()
-            .filter { it.indexBrowse == node.indexBrowse && it.depth == node.depth && !it.file.isDir && OpenFiles.isImage(it.file) } else emptyList()
+            .filter { it.indexBrowse == node.indexBrowse && it.depth == node.depth && isMediaFile(it.file) } else emptyList()
         val images = siblings.takeIf { list -> list.any { it.key == node.key } } ?: listOf(node)
         return TreeImages(images.map { if (it.key == node.key) node.file else it.file },
             images.indexOfFirst { it.key == node.key }.coerceAtLeast(0),

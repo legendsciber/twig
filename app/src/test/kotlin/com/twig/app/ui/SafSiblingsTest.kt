@@ -56,7 +56,7 @@ class SafSiblingsTest {
 
     private val kids = listOf(
         XFile("saf", subUri, isDir = true, displayName = "sub"),
-        child("a.jpg"), child("b.jpg"), child("c.mp3"), child("d.mp3"),
+        child("a.jpg"), child("b.jpg"), child("c.mp3"), child("d.mp3"), child("e.mp4"),
     )
 
     private class SafLikeFs(private val dir: String, private val kids: List<XFile>,
@@ -95,9 +95,17 @@ class SafSiblingsTest {
     @Test
     fun `images in the same directory can all be paged, not just the one opened`() = runTest(dispatcher) {
         expandRoot()
-        val (images, idx) = vm.imageSiblings(child("b.jpg"))
-        assertEquals(listOf("a.jpg", "b.jpg"), images.map { it.name })
+        val (images, idx) = vm.mediaSiblings(child("b.jpg"))
+        assertEquals(listOf("a.jpg", "b.jpg", "e.mp4"), images.map { it.name })
         assertEquals(1, idx)
+    }
+
+    @Test
+    fun `videos share the image pager sequence in folder order`() = runTest(dispatcher) {
+        expandRoot()
+        val (media, idx) = vm.mediaSiblings(child("e.mp4"))
+        assertEquals(listOf("a.jpg", "b.jpg", "e.mp4"), media.map { it.name })
+        assertEquals(2, idx)
     }
 
     @Test
