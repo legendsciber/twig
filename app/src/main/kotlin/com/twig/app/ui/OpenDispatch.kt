@@ -15,6 +15,10 @@ import com.twig.app.sqlite.SqliteSession
 import com.twig.core.FsRegistry
 import com.twig.core.XFile
 import com.twig.fs.archive.Archives
+import com.twig.app.ui.hex.HexViewerActivity
+import com.twig.app.ui.player.MediaPlayerActivity
+import com.twig.app.ui.player.MusicEngine
+import com.twig.app.ui.player.MusicPlayerActivity
 
 /**
  * Auto-dispatch an arbitrary [XFile] to the matching built-in viewer/player — the same
@@ -28,6 +32,7 @@ import com.twig.fs.archive.Archives
 object OpenDispatch {
 
     internal enum class BuiltIn(val label: Int) {
+        EPUB(R.string.epub),
         PDF(R.string.default_app_pdf),
         TEXT(R.string.settings_section_text),
         IMAGE(R.string.info_section_image),
@@ -40,6 +45,7 @@ object OpenDispatch {
     }
 
     internal fun builtIn(file: XFile): BuiltIn? = when {
+        !file.isDir && file.extension == "epub" -> BuiltIn.EPUB
         OpenFiles.canViewPdf(file) -> BuiltIn.PDF
         OpenFiles.isText(file) -> BuiltIn.TEXT
         OpenFiles.isImage(file) -> BuiltIn.IMAGE
@@ -52,6 +58,7 @@ object OpenDispatch {
 
     private fun builtInForMime(mime: String?): BuiltIn? {
         val type = mime?.lowercase()
+        if (type == "application/epub+zip") return BuiltIn.EPUB
         if (type == "application/pdf") return BuiltIn.PDF
         return when (type?.substringBefore('/')) {
             "text" -> BuiltIn.TEXT
@@ -77,6 +84,7 @@ object OpenDispatch {
         when (type) {
             BuiltIn.SQLITE -> ctx.startActivity(MainActivity.mountIntent(ctx, file, OpenType.SQLITE))
             BuiltIn.ARCHIVE, BuiltIn.BUNDLE -> mountArchive(ctx, file)
+            BuiltIn.EPUB -> EpubViewerActivity.start(ctx, file)
             BuiltIn.PDF -> PdfViewerActivity.start(ctx, file)
             BuiltIn.TEXT -> TextViewerActivity.start(ctx, file)
             BuiltIn.IMAGE -> openImage(ctx, file)
@@ -113,7 +121,9 @@ object OpenDispatch {
      */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun openAudio(ctx: Context, file: XFile) {
-        val siblings = localSiblings(ctx, file) { OpenFiles.isAudio(it) }.ifEmpty { listOf(file) }
+        val siblings = if (Prefs.playFolderMusic(ctx)) {
+            localSiblings(ctx, file) { OpenFiles.isAudio(it) }.ifEmpty { listOf(file) }
+        } else listOf(file)
         val tracks = siblings.map { trackOf(it) }
         val startIndex = siblings.indexOfFirst { it.path == file.path }.coerceAtLeast(0)
         val listName = if (file.scheme == "file") {

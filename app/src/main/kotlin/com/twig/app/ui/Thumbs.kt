@@ -42,6 +42,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import com.twig.app.ui.player.MediaSources
 
 /**
  * Thumbnail engine: in-memory LruCache + on-disk cache (`cacheDir/thumbs`, 100 MB LRU cap).
@@ -316,7 +317,7 @@ object Thumbs {
             hasCover(f)
         } else {
             OpenFiles.isImage(f) || OpenFiles.isVideo(f) || OpenFiles.isAudio(f) ||
-                f.extension == "pdf" || hasCover(f)
+                f.extension == "pdf" || f.extension == "epub" || hasCover(f)
         }
     }
 
@@ -335,6 +336,27 @@ object Thumbs {
         mem.get(key)?.let { return it }
         if (!eligible(ctx, file) || recentlyFailed(ctx, key)) return null
         return runCatching { load(ctx, file, key) }.getOrNull()?.also { mem.put(key, it) }
+    }
+
+    /** Read an existing thumbnail on a worker without starting generation. */
+    internal fun cachedThumbnail(ctx: Context, file: XFile): Bitmap? {
+        val key = keyOf(file)
+        return mem.get(key) ?: readDisk(ctx, key)
+    }
+
+    private val thumbnailListeners = mutableMapOf<String, MutableSet<(Bitmap) -> Unit>>()
+
+    /** Observe row thumbnail completion. Register and unsubscribe on the main thread. */
+    internal fun observeThumbnail(file: XFile, listener: (Bitmap) -> Unit): () -> Unit {
+        val key = keyOf(file)
+        thumbnailListeners.getOrPut(key) { mutableSetOf() }.add(listener)
+        mem.get(key)?.let(listener)
+        return {
+            thumbnailListeners[key]?.let { listeners ->
+                listeners.remove(listener)
+                if (listeners.isEmpty()) thumbnailListeners.remove(key)
+            }
+        }
     }
 
     /** Whether this entry's source can provide its own cover (Jellyfin / Emby poster). */
@@ -360,6 +382,7 @@ object Thumbs {
             OpenFiles.isVideo(file) -> localish || Prefs.thumbsNetwork(ctx)
             OpenFiles.isAudio(file) -> localish || Prefs.thumbsNetwork(ctx)
             file.extension == "pdf" -> localish
+            file.extension == "epub" -> localish || Prefs.thumbsNetwork(ctx)
             else -> false
         }
     }
@@ -423,6 +446,7 @@ object Thumbs {
             }
             main.post {
                 queued.remove(request)
+                if (bmp != null) thumbnailListeners[key]?.toList()?.forEach { it(bmp) }
                 val views = waiters.remove(request) ?: return@post
                 if (bmp != null) views.forEach { v -> if (v.tag == request) show(v, bmp) }
             }
@@ -731,8 +755,14 @@ object Thumbs {
         OpenFiles.isVideo(file) -> genVideo(ctx, file)
         OpenFiles.isAudio(file) -> genAudio(file)
         file.extension == "pdf" -> genPdf(ctx, file)
+        file.extension == "epub" -> genEpub(file)
         else -> null
     }
+
+    internal fun genEpub(file: XFile): Bitmap? = runCatching {
+        val bytes = EpubBook(file).use { it.cover() } ?: return null
+        decodeSampled { ByteArrayInputStream(bytes) }
+    }.getOrNull()
 
     private fun genImage(ctx: Context, file: XFile): Bitmap? {
         val localish = file.scheme == "file" || file.scheme == "saf"
@@ -1207,13 +1237,7 @@ object Thumbs {
         if (cuesAbs < 0 || cuesAbs >= size) return null
 
         // Info → timestampScale (ns/tick, default 1e6) + duration (tick).
-        var scale = 1_000_000L
-        var durationTicks = 0.0
-        if (info != null) {
-            val parsed = parseInfo(head, info)
-            scale = parsed.first
-            durationTicks = parsed.second
-        }
+        val (scale, durationTicks) = parseInfo(head, inf)
 
         // Read Cues element (random-access read).
         val cuesHdrBuf = readAtCapped(src, cuesAbs, 16)

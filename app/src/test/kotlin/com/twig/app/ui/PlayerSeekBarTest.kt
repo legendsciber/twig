@@ -6,13 +6,12 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.SeekBar
 import android.widget.TextView
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import com.twig.app.R
+import com.twig.app.ui.player.MediaPlayerActivity
 import com.twig.core.FsRegistry
 import com.twig.core.XFile
 import com.twig.fs.local.LocalFileSystem
-import java.lang.reflect.Proxy
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -36,24 +35,15 @@ class PlayerSeekBarTest {
     private val seeks = mutableListOf<Long>()
     private var playing = true
     private var playWhenReady = true
-    private val player = Proxy.newProxyInstance(ExoPlayer::class.java.classLoader, arrayOf(ExoPlayer::class.java)) { _, method, args ->
-        when (method.name) {
-            "getCurrentPosition" -> PLAYING_AT
-            "getDuration" -> DURATION
-            "seekTo" -> { seeks += args!!.last() as Long; null }
-            "isPlaying" -> playing
-            "getPlayWhenReady" -> playWhenReady
-            "pause" -> { playing = false; playWhenReady = false; null }
-            "play" -> { playing = true; playWhenReady = true; null }
-            else -> when (method.returnType) {
-                java.lang.Boolean.TYPE -> false
-                java.lang.Integer.TYPE -> 0
-                java.lang.Long.TYPE -> 0L
-                java.lang.Float.TYPE -> 0f
-                else -> null
-            }
-        }
-    } as ExoPlayer
+    private val player = fakeExoPlayer(
+        "getCurrentPosition" to { PLAYING_AT },
+        "getDuration" to { DURATION },
+        "seekTo" to { args -> seeks += args!!.last() as Long; null },
+        "isPlaying" to { playing },
+        "getPlayWhenReady" to { playWhenReady },
+        "pause" to { playing = false; playWhenReady = false; null },
+        "play" to { playing = true; playWhenReady = true; null },
+    )
 
     @Before fun setup() {
         FsRegistry.register(object : com.twig.core.FileSystem by LocalFileSystem() {

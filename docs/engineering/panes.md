@@ -43,9 +43,38 @@ list in Main and both pickers, independently of toolbar placement and path-bar h
 Its settings row follows single-pane path-bar hiding; it participates in `uiSignature`
 and configuration backups.
 
+## Pane responsibilities
+
+`PaneViewModel` owns expansion, selection, row identity and state publication.
+`PaneNavigation` plans path reveals and reads saved locations. Independent local
+reads start together. Results reach the view model in descriptor order, with a
+check for Collapse All before each merge. Only the view model applies the plans.
+Absolute reveals use filesystem paths. Go to Path descends from the supplied row
+key by matching child names, preserving aliases and opaque backend identifiers.
+
+`PaneProperties` and `PaneSearch` own their jobs and caches. The tree chooses which
+occurrence gets attached rows, then reports the remaining owners after each rebuild.
+An index reload can temporarily hide a search owner without cancelling its search.
+`PaneArchive` resolves archive hosts and cached copies. The view model still decides
+whether an asynchronous expansion may land. `PaneMedia` builds viewer lists and
+tracks, and `PaneHistory` maps persistent locations to history entries.
+
+`PaneFragment` connects the current view, adapter and host to the pane actions.
+`PaneFileMenu` and `PaneSourceMenu` build menus. File opening and viewer return
+state live in `PaneFileOpener`. File changes, transfers and archive dialogs live in
+`PaneFileActions`, `PaneTransfer` and `PaneArchiveActions`. The two transfer paths
+share the destination draft and session UI. Destroying a view detaches that UI
+while the session continues.
+
+`PaneSearchDialog` collects filters for live and indexed searches.
+`PaneSqliteActions` owns SQL, filter, export and row editor interactions.
+`PaneCommandDialog` handles command setup and script picking.
+Register activity results in a stable order during
+fragment construction, including launchers owned by its action objects.
+
 ## Tree navigation and protected branches
 
-`PaneViewModel` owns the navigation stack and tree expansion; `FileAdapter` renders rows.
+`FileAdapter` renders the visible rows.
 Tapping the path bar reveals horizontally scrollable path buttons; its source icon toggles
 the compact display; clicking a tree node also restores it. Buttons have square corners,
 fill the bar height, omit slash separators and prefer display aliases. Only the selected
@@ -79,11 +108,10 @@ The action strip's refresh button additionally resets the pane: it drops the fil
 selection together with the listing (see [Operations](operations.md)).
 During a batch deleting local entries, each watching pane defers its refresh and
 catches up once the deletion session ends.
-The watchers stay registered while the app is in the
-background, so a resume re-lists the current directory on any backend and re-lists the
-expanded local directories only when a watcher event was missed or the app was away for
-more than five seconds. Re-reading the whole tree on every return from a file cost a stat
-per file and made the file list feel slow to come back to.
+The watchers stay registered while the app is in the background. Returning to the file
+manager or switching the active pane quietly re-lists expanded directories in the visible pane or both
+visible panes. Each backend publishes its results independently. Cached rows remain visible during the reads; collapsed branches re-list
+when reopened. A refresh requested during an existing read runs again afterward.
 The main activity checks storage volumes and persisted local SAF routes on IO
 when resuming. Volume broadcasts and the foreground poll share this scan path;
 both panes refresh their access metadata and trees when the result changes.
@@ -98,6 +126,10 @@ Collapse All prevents pending loads from reopening hidden branches. Disabling it
 restores accordion folding on the next expansion. Path buttons still collapse the
 selected directory’s descendants. The setting participates in `uiSignature` and
 configuration backups through `twig_prefs`.
+Generic document icons in lists, grids and index results carry a short extension
+label. The bitmap cache is keyed by density and label. Dedicated format icons,
+saved app choices and loaded thumbnails take precedence.
+
 Tapping a row's **icon** (not its name or chevron) is the "keep this branch"
 gesture: a small pin at the icon’s upper-left marks that row as protected from the
 accordion, so expanding another node does not fold it away (`PaneViewModel.keptOpen` / `toggleKeepingOpen`). The
@@ -222,6 +254,12 @@ selection, just as for a temporary directory.
 Expanded favorites, services and document trees temporarily hide their children.
 Websites use list rows even in grid mode. Document-tree order uses full document URIs.
 New grants appear after ordered trees, and revoked grants are skipped.
+If release fails, Twig hides the exact tree URI locally until the user adds it again.
+The system grant can remain active.
+Twig grants show `Twig · ` followed by the recent-location path, including current
+connection aliases. When the user grants a tree, Twig records its connection label
+and path locally for display after sharing stops. Releasing the grant clears them.
+The original SAF URI still controls identity, ordering and navigation.
 Dropping an item saves its order for both panes. A tap outside the drag handles or
 Back restores normal expansion. Scrolling leaves sorting active.
 `SortDialog` provides separate sorting and view dialogs, each with defaults or overrides
@@ -254,19 +292,19 @@ within an extension.
 Scrollable panes show a transient scrollbar while scrolling. Its square-cornered
 thumb sits flush against the right edge, has a 44dp minimum height, widens inward
 while held, and can be dragged to jump through the list or grid. Touches away
-from the thumb continue to reach the file rows.
+from the thumb continue to reach the file rows. At the left pane's right edge,
+the visible thumb also accepts drag starts up to 10dp into the adjacent action strip.
 
 Grid view (independent of the thumbnail preference): the same RecyclerView switches to
 a `GridLayoutManager` and mixes spans — ordinary rows take a full span, file cells take
 one column, and the column count adapts to the pane width / 96dp. Directories and
 expandable items (archives) always take a full row, and tree expansion logic is
-unchanged. Group sorting lives in `PaneViewModel.sortList` and applies when the
-thumbnail master switch is on or grid view is on, except in List · Compact:
-the folder group follows the chosen position, and files are grouped as
-expandable archives (in the "All files" grid), files with thumbnail support, then
-other files, with the chosen sort inside each group. Archives get their own group only in the "All files" grid — there they are the
-only full-width row in a sea of cells, and leaving one in the middle would cut the grid
-in half.
+unchanged. In `PaneDirectoryViews.sortFiles`, Group thumbnails defaults to on and applies
+to the regular list with thumbnails enabled and to the All files grid even with
+thumbnail loading off. Turning it off mixes file types in the chosen sort order.
+The media grid always groups thumbnail cells together to avoid intervening full-width
+rows. The All files grid always places expandable archives first among files because
+they occupy full rows. Folder position follows the selected sort in every mode.
 
 List · Compact (view value `3`) keeps the selected file/folder sorting without media
 grouping. Thumbnails and directory covers stay in the regular square icon slot,
@@ -295,6 +333,11 @@ media track details are enumerated with media3's `MetadataRetriever`).
 In RTL locales, property labels start on the right, including rows with LTR values.
 Copy icons sit to the left of their values, with separate spans for text and icon.
 Hex digests read left to right and wrap at invisible boundaries within the value.
+General offers a modification-time pencil for individual native local, SFTP, FTP
+and SMB1 entries with a known timestamp, excluding known symbolic links. The
+picker uses device local time at minute precision. Saving reads the timestamp
+back and refreshes the parent listing. Directory edits affect only the directory.
+
 The Unix tab offers an inline pencil, sized like the path copy icon, beside the
 permission value for eligible local and SFTP entries. Its dialog groups
 `r`, `w`, and `x` by owner, group, and others
@@ -308,6 +351,10 @@ and mode, including any special bits the filesystem clears during the change.
 — remote APKs show no app info, and the hash tab computes automatically for local files
 but requires a tap for network ones.
 
+The Image tab offers the viewer’s Remove EXIF action below the metadata for
+writable local JPEGs with removable EXIF. After removal, reload the card and
+invalidate cached or in-flight hashes.
+
 The Basic tab's Default app row shows the effective Twig or Android opener and
 opens a two-tab picker. Matching type lists the built-in opener first, when available,
 then external handlers for the file's open MIME. All types queries external handlers
@@ -320,10 +367,10 @@ even when the file row opens in a saved external app.
 
 Space map (SpaceSniffer-style treemap): `TreemapView` (hand-written squarified layout;
 pinch zoom is a geometric transform and the font size stays fixed, so zooming in simply
-reveals more labels) + `TreemapScanner`, **embedded inside PaneFragment** (mapMode
-replaces the tree in place, it is not a new screen). The back key is routed through
+reveals more labels) + `TreemapScanner`. `PaneTreemap` manages scans, navigation and
+tile selection while the map replaces the tree in place. The back key is routed through
 `MainActivity.onBackPressed → activePane().handleBack()` (up one level / exit); the
-block menu and the tree's long-press menu share `commonFileActions`; "Select" on the map
+block menu and the tree's long-press menu share `PaneFileMenu.commonFileActions`. "Select" on the map
 stores its multi-selection in `mapSelected`, and the sidebar's copy/move/delete prefer
 it via `selectionOrCurrent()`; "Show on the other side" is
 `PaneViewModel.revealPath`, expanding level by level (local and connected server

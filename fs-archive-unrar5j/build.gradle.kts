@@ -10,13 +10,13 @@ java {
     }
 }
 
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-    kotlinOptions.jvmTarget = "17"
+kotlin {
+    compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
 }
 
 dependencies {
     implementation(project(":core-fs"))
-    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+    implementation(libs.bcprov.jdk18on)
     api(project(":fs-archive"))
     testImplementation(project(":fs-local"))
     testImplementation("junit:junit:4.13.2")

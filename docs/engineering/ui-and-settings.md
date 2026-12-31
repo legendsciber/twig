@@ -34,6 +34,29 @@ screens for theme changes; do not apply palettes or patch window colors there.
 OLED has separate opaque and translucent styles. Keep its window background as a
 resource reference: older `PhoneWindow` versions cannot use an inline color there.
 
+The Theme dialog shows palette swatches below the mode choices. Each swatch uses
+the current mode’s primary icon color and the selected one has a check mark.
+The final multicolor swatch shows a die until selected. Opening a fresh main screen or
+relaunching it from the launcher draws a palette independently, so repeats are possible.
+Only the random choice is saved. Recreation and ordinary resume keep the current draw.
+Palette and mode are independent. Green
+preserves the original colors. In light mode, each palette uses its brand color
+for the toolbar and both path bars. Dark mode keeps the same gray
+toolbar and path bars across palettes. Blue and Purple match Green's icon saturation.
+Yellow icons match folders at night. In light mode, icons use a deeper yellow
+and text uses dark gold. Monochrome uses charcoal icons by day and light gray at night. OLED uses
+the same foreground and selection colors with black bars. In all display modes,
+Apps uses the same tint as other source icons. Compare keeps its original color
+in Green and follows the source icon tint in other palettes. Favorites keeps its gold star. The palette lives in
+`twig_prefs` and is included in configuration backups. Twig applies it before activity
+creation and recreates open screens when it changes.
+
+Input underlines use the same thin drawable in every state. Focus changes the
+underline tint while keeping its thickness and insets. The Hex and text editor
+search groups use the same underline beneath the query, count and search options.
+Native text fields using the shared input style opt out of Android autofill by
+default.
+
 ## Dialog close button
 
 For an `AlertDialog` with a dedicated Close action, pass `ui/ClosableDialogTitle`
@@ -146,15 +169,18 @@ in `twig_prefs` and participate in configuration backups. They do not change lay
 `uiSignature`. See the [local index reference](local-file-index-design.md#generation-and-directory-exclusion-configuration)
 for precedence, snapshot boundaries and traversal behavior.
 
-## Navigation bar tint
+## System bars and Back
 
-**Navigation bar tinted to match the page** (`ui/NavBarTint`, 2026-08-21): the default
-solid black navigation bar is a jarring black strip at the bottom in the light theme,
-and even in the dark theme it is a shade off from the list background. Tinting it the
-same color makes it look transparent. **We do not make it truly transparent** — that
-requires `setDecorFitsSystemWindows(false)` and handling insets in layout ourselves
-(the music player page already does exactly that, which is why it does not use this).
-Two things matter:
+Twig targets API 36. On API 35+ `TwigActivity` paints the visible status bar
+with the themed toolbar color and derives icon contrast from that same color.
+`NavBarTint` updates the navigation strip even after a theme or layout change.
+Older Android versions use window colors. Transparent relays skip both strips.
+
+Ordinary screens reserve system bars, display cutouts and the IME once on the
+content frame. Screens with independent fullscreen controls receive the original
+insets and apply their own padding. Immersive viewers and cover-art screens
+manage the entire window themselves. Use the AndroidX Back dispatcher for
+screen-specific actions so system gestures reach the same logic as buttons.
 
 - **Take the actual background of the bottom-most layer, not `@color/bg`**: the file
   pane (`fragment_pane`) and both sides of directory compare use `@color/surface`,

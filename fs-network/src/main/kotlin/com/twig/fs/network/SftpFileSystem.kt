@@ -17,6 +17,7 @@ import com.twig.core.UnixMetadataWrite
 import com.twig.core.TransferAttributes
 import com.twig.core.MetadataResult
 import com.twig.core.XFile
+import com.hierynomus.sshj.sftp.RemoteResourceSelector
 import net.schmizz.keepalive.KeepAliveProvider
 import net.schmizz.sshj.DefaultConfig
 import net.schmizz.sshj.SSHClient
@@ -62,6 +63,7 @@ data class SftpConfig(
      * [SftpFileSystem.serverPath] translates back.
      */
     val path: String = "",
+    val sessionLogin: ((String, (String) -> Unit) -> Unit)? = null,
 )
 
 /**
@@ -76,9 +78,11 @@ data class SftpConfig(
 class SftpFileSystem(
     private val config: SftpConfig,
     override val scheme: String = SCHEME,
-) : FileSystem, PositionedPartialWrite, CopyReadSource, DirectoryCountSource, UnixMetadataSource, UnixMetadataWrite, ServerSideCopy, SizedCopySource {
+) : FileSystem, com.twig.core.RandomWrite, PositionedPartialWrite, CopyReadSource, DirectoryCountSource, UnixMetadataSource, UnixMetadataWrite, ServerSideCopy, SizedCopySource {
 
     /** [SftpConfig.path] without the surrounding slashes; "" = rooted at the server root. */
+    val interactiveLogin = config.password.isEmpty() && config.keyPath.isEmpty() && config.sessionLogin != null
+
     private val base = config.path.trim('/')
     override val ownershipDomain = "sftp:${config.host.lowercase()}:${config.port}:${config.user}"
 
@@ -147,9 +151,10 @@ class SftpFileSystem(
         RuntimeException("host key changed: expected $expected, got $actual")
 
     // Cannot be written as a SAM lambda: HostKeyVerifier has two methods (verify + findExistingAlgorithms)
-    private fun hostKeyVerifier() = object : net.schmizz.sshj.transport.verification.HostKeyVerifier {
+    private fun hostKeyVerifier(verified: (String) -> Unit) = object : net.schmizz.sshj.transport.verification.HostKeyVerifier {
         override fun verify(hostname: String?, port: Int, key: java.security.PublicKey): Boolean {
             val fp = fingerprintOf(key)
+            verified(fp)
             val known = config.knownHostKey
             return when {
                 known.isEmpty() -> { config.onLearnHostKey(fp); true } // first encounter: remember it
@@ -203,6 +208,8 @@ class SftpFileSystem(
     }
 
     /** Creates and authenticates a new SSH connection (not reused); used independently by SFTP and the terminal. */
+    class LoginCancelled(cause: Throwable? = null) : FsException("SFTP login failed or cancelled", cause)
+
     private fun newAuthedClient(): SSHClient {
         // Keepalive: mobile networks / NATs silently kill idle connections after a few minutes, especially when
         // the app goes background; periodic keepalives keep the connection alive and let us detect a real
@@ -212,7 +219,7 @@ class SftpFileSystem(
         // `connect()` — `onConnect()` does `if (keepAlive.isEnabled()) keepAlive.start()`, and `isEnabled()` is
         // just `interval > 0`, which is 0 until someone sets it. Setting the interval afterwards leaves the field
         // set, `isEnabled()` true, and the thread **never started** — a connection that sends nothing at all,
-        // which is exactly how it was until 2026-09-20 (verified against sshj 0.38: set after connect, the process
+        // which is exactly how it was until 2026-09-20 (verified against sshj 0.38 and 0.50: set after connect, the process
         // has an `sshj-Reader` thread and no `sshj-KeepAliveRunner`; set before, both are there).
         //
         // KEEP_ALIVE rather than the default HEARTBEAT: HEARTBEAT sends SSH_MSG_IGNORE, which keeps a NAT entry
@@ -222,7 +229,8 @@ class SftpFileSystem(
         val cfg = DefaultConfig().apply { keepAliveProvider = KeepAliveProvider.KEEP_ALIVE }
         val s = SSHClient(cfg)
         s.connection.keepAlive.keepAliveInterval = KEEPALIVE_SECONDS
-        s.addHostKeyVerifier(hostKeyVerifier())
+        var fingerprint = ""
+        s.addHostKeyVerifier(hostKeyVerifier { fingerprint = it })
         try {
             s.connect(config.host, config.port)
             if (config.keyPath.isNotEmpty()) {
@@ -232,6 +240,14 @@ class SftpFileSystem(
                     s.loadKeys(config.keyPath)
                 }
                 s.authPublickey(config.user, keys)
+            } else if (interactiveLogin) {
+                checkNotNull(config.sessionLogin).invoke(fingerprint) { password ->
+                    try {
+                        s.authPassword(config.user, password)
+                    } catch (e: net.schmizz.sshj.userauth.UserAuthException) {
+                        throw LoginCancelled(e)
+                    }
+                }
             } else {
                 s.authPassword(config.user, config.password)
             }
@@ -251,6 +267,7 @@ class SftpFileSystem(
                         it,
                     )
                 }
+            if (e is LoginCancelled) throw e
             e.printStackTrace() // logcat W/System.err:twig — debug connection failures with empty e.message
             throw FsException("SFTP connection failed: ${e::class.simpleName}: ${e.message}", e)
         }
@@ -278,6 +295,7 @@ class SftpFileSystem(
     private fun <T> retry(op: (SFTPClient) -> T): T = try {
         op(cli())
     } catch (e: Exception) {
+        if (e is LoginCancelled) throw e
         if (e.isServerAnswer()) throw e.reportSftpFailure()
         disconnect()
         try {
@@ -317,6 +335,7 @@ class SftpFileSystem(
         try {
             op(cli())
         } catch (e: Exception) {
+            if (e is LoginCancelled) throw e
             if (e.isServerAnswer()) throw e.reportSftpFailure()
             disconnect()
             try {
@@ -513,7 +532,7 @@ class SftpFileSystem(
             //
             // The cast is what makes window-change still work: `exec` is typed as `Session.Command`,
             // but sshj answers both that and `Session.Shell` with the same `SessionChannel`, and
-            // resizing needs the latter (checked against sshj 0.38 rather than assumed).
+            // resizing needs the latter (checked against sshj 0.38 and 0.50 rather than assumed).
             val channel = if (command == null) {
                 s.startShell()
             } else {
@@ -538,8 +557,6 @@ class SftpFileSystem(
             }
             .sortedWith(compareByDescending<XFile> { it.isDir }.thenBy { it.name.lowercase() })
 
-    private class StopCounting : RuntimeException(null, null, false, false)
-
     override fun countChildren(dir: XFile, limit: Int, keepGoing: () -> Boolean): ChildCounts? {
         require(limit > 0)
         if (!keepGoing()) return null
@@ -550,27 +567,22 @@ class SftpFileSystem(
             var visibleDirectories = 0
             var visibleFiles = 0
             if (!keepGoing()) return@retry null
-            try {
-                // SSHJ closes this directory handle even when the filter throws. Returning
-                // false only avoids retaining entries; it does not stop READDIR requests.
-                c.ls(serverPath(dir.path)) { info ->
-                    if (!keepGoing()) throw StopCounting()
-                    val isDir = if (info.attributes.type == FileMode.Type.SYMLINK) {
-                        runCatching { c.stat(serverPath(join(dir.path, info.name))).type }
-                            .getOrNull() == FileMode.Type.DIRECTORY
-                    } else info.attributes.type == FileMode.Type.DIRECTORY
-                    if (isDir) directories = (directories + 1).coerceAtMost(limit)
-                    else files = (files + 1).coerceAtMost(limit)
-                    if (!info.name.startsWith('.')) {
-                        if (isDir) visibleDirectories = (visibleDirectories + 1).coerceAtMost(limit)
-                        else visibleFiles = (visibleFiles + 1).coerceAtMost(limit)
-                    }
-                    if (visibleDirectories >= limit && visibleFiles >= limit) throw StopCounting()
-                    false
+            // SSHJ closes the directory handle; BREAK also avoids further READDIR requests.
+            c.ls(serverPath(dir.path), RemoteResourceSelector { info ->
+                if (!keepGoing()) return@RemoteResourceSelector RemoteResourceSelector.Result.BREAK
+                val isDir = if (info.attributes.type == FileMode.Type.SYMLINK) {
+                    runCatching { c.stat(serverPath(join(dir.path, info.name))).type }
+                        .getOrNull() == FileMode.Type.DIRECTORY
+                } else info.attributes.type == FileMode.Type.DIRECTORY
+                if (isDir) directories = (directories + 1).coerceAtMost(limit)
+                else files = (files + 1).coerceAtMost(limit)
+                if (!info.name.startsWith('.')) {
+                    if (isDir) visibleDirectories = (visibleDirectories + 1).coerceAtMost(limit)
+                    else visibleFiles = (visibleFiles + 1).coerceAtMost(limit)
                 }
-            } catch (_: StopCounting) {
-                // Catch inside retry: stopping is not a transport failure and must not reconnect.
-            }
+                if (visibleDirectories >= limit && visibleFiles >= limit) RemoteResourceSelector.Result.BREAK
+                else RemoteResourceSelector.Result.CONTINUE
+            })
             if (keepGoing()) ChildCounts(directories, files, visibleDirectories, visibleFiles) else null
         }
     }
@@ -662,6 +674,10 @@ class SftpFileSystem(
             override fun length(): Long = file.size
             override fun close() { runCatching { rf.close() } }
         }
+    }
+
+    override fun openRandomWrite(file: XFile): com.twig.core.RandomWriteHandle = retry { client ->
+        openSftpRandomWrite(client, serverPath(file.path)) { remote -> writeChunk(client, remote) }
     }
 
     private class CopyDataEngine(ssh: SSHClient) : SFTPEngine(ssh) {

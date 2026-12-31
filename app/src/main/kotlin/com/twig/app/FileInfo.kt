@@ -37,9 +37,10 @@ object FileInfo {
         val appGroups: List<AppDetails.Group> = emptyList(),
         val loading: Boolean = false,
         val unixEdits: Map<UnixField, Long> = emptyMap(),
+        val canRemoveExif: Boolean = false,
     )
     enum class UnixField(val label: Int) {
-        PERMISSIONS(R.string.info_permissions), UID(R.string.info_uid), GID(R.string.info_gid),
+        MODIFIED(R.string.info_modified), PERMISSIONS(R.string.info_permissions), UID(R.string.info_uid), GID(R.string.info_gid),
     }
 
     data class Details(val sections: List<Section>, val error: String? = null)
@@ -60,7 +61,7 @@ object FileInfo {
     }
 
     /** Aggregate fields use the same Basic tab and row renderer as single-item properties. */
-    fun selection(ctx: Context, files: List<XFile>, stat: com.twig.app.ui.DirStat): Details {
+    fun selection(ctx: Context, files: List<XFile>, stat: com.twig.app.ui.pane.DirStat): Details {
         val dirs = files.count { it.isDir }
         val rows = buildList {
             add(s(ctx, R.string.info_selected) to files.size.toString())
@@ -206,7 +207,18 @@ object FileInfo {
         if (modified > 0) rows += s(ctx, R.string.info_modified) to Format.time(modified, ctx)
         if (trash == null) rows += s(ctx, R.string.info_writable) to
             s(ctx, if (file.isWritable) R.string.info_yes else R.string.info_no)
-        return Section(s(ctx, R.string.info_section_basic), rows)
+        val edits = if (includeContents && modified > 0 && !file.isSymbolicLink && unix?.isSymbolicLink != true &&
+            supportsTimeEdit(file)) mapOf(UnixField.MODIFIED to modified) else emptyMap()
+        return Section(s(ctx, R.string.info_section_basic), rows, unixEdits = edits)
+    }
+
+    internal fun supportsTimeEdit(file: XFile): Boolean {
+        if (file.isSymbolicLink) return false
+        return when (val fs = FsRegistry.of(file)) {
+            is LocalFileSystem -> fs.supportsTimeEdit(file)
+            is SftpFileSystem, is com.twig.fs.network.FtpFileSystem, is com.twig.fs.smb.Smb1FileSystem -> true
+            else -> false
+        }
     }
 
     private fun supportsUnix(file: XFile): Boolean = file.unixMode != null || file.scheme == "file" ||
@@ -256,10 +268,10 @@ object FileInfo {
      * Recursive stats rows for a directory (appended at the end of the "Basic" section):
      * total file / directory count + total size.
      * Data is fed incrementally by `PaneViewModel`'s background scan
-     * ([com.twig.app.ui.DirStat]), so we don't compute it here in [load] — that runs once,
+     * ([com.twig.app.ui.pane.DirStat]), so we don't compute it here in [load] — that runs once,
      * whereas these two rows must update live with scan progress.
      */
-    fun dirStatRows(ctx: Context, stat: com.twig.app.ui.DirStat): List<Pair<String, String>> = if (stat.failed)
+    fun dirStatRows(ctx: Context, stat: com.twig.app.ui.pane.DirStat): List<Pair<String, String>> = if (stat.failed)
         listOf("" to s(ctx, R.string.index_read_failed)) else listOf(
         s(ctx, R.string.info_contains_all) to
             s(ctx, R.string.info_contains_value, stat.dirs, stat.files),
@@ -336,7 +348,11 @@ object FileInfo {
             val ll = FloatArray(2)
             if (ex.getLatLong(ll)) rows += "GPS" to "%.6f, %.6f".format(ll[0], ll[1])
         }
-        return if (rows.isEmpty()) null else Section(s(ctx, R.string.info_section_image), rows)
+        val canRemove = file.scheme == "file" && runCatching {
+            com.twig.app.ui.JpegExif.available(java.io.File(file.path))
+        }.getOrDefault(false)
+        return if (rows.isEmpty() && !canRemove) null else
+            Section(s(ctx, R.string.info_section_image), rows, canRemoveExif = canRemove)
     }
 
     // ---- Audio & Video ----
@@ -394,8 +410,8 @@ object FileInfo {
                 k(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.let { rows += s(ctx, R.string.info_artist) to it }
                 k(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.let { rows += s(ctx, R.string.info_album) to it }
                 trackNumber(
-                    com.twig.app.ui.MusicTrackSort.tagNumber(k(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)),
-                    com.twig.app.ui.MusicTrackSort.tagNumber(k(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)),
+                    com.twig.app.ui.player.MusicTrackSort.tagNumber(k(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)),
+                    com.twig.app.ui.player.MusicTrackSort.tagNumber(k(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)),
                 )?.let { rows += s(ctx, R.string.info_track_number) to it }
             }
         } catch (e: Exception) {

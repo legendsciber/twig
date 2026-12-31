@@ -41,7 +41,7 @@ val debugSign = (
         ?: rootProject.file("local.properties").takeIf { it.exists() }?.let { f ->
             Properties().apply { f.inputStream().use { load(it) } }.getProperty("debugSign")
         }
-    )?.toBoolean() == true
+    )?.lowercase()?.toBooleanStrictOrNull()
 
 // Default assembleFullRelease keeps producing the one fat APK with arm64-v8a +
 // x86_64 (documented in AGENTS.md). Pass -PabiSplit=true to instead get three
@@ -69,6 +69,10 @@ val languages = providers.gradleProperty("languages").orNull?.let { value ->
     }
 }
 
+kotlin {
+    compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+}
+
 android {
     namespace = "com.twig.app"
     compileSdk = 36
@@ -78,9 +82,9 @@ android {
     defaultConfig {
         applicationId = "com.twig.app"
         minSdk = 24
-        targetSdk = 34
-        versionCode = 341
-        versionName = "1.21.1"
+        targetSdk = 36
+        versionCode = 344
+        versionName = "1.22.0"
         vectorDrawables.useSupportLibrary = true
         languages?.let { resourceConfigurations += it }
         // AGP rejects having both `ndk.abiFilters` and `splits.abi` set at once, so
@@ -121,19 +125,25 @@ android {
 
     buildTypes {
         debug {
-            // Sign debug builds with the configured fork key too when keystore.properties
-            // exists, so debug and release APKs keep one stable signature across CI runs.
-            keystoreProps?.let { signingConfig = signingConfigs.getByName("release") }
+            if (debugSign == false) {
+                signingConfig = keystoreProps?.let { signingConfigs.getByName("release") }
+            }
         }
         release {
-            isMinifyEnabled = true          // R8 code obfuscation + shrinking
+            isMinifyEnabled = true          // R8 code obfuscation / shrinking
             isShrinkResources = true        // resource shrinking
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = if (debugSign) signingConfigs.getByName("debug")
+            signingConfig = if (debugSign == true) signingConfigs.getByName("debug")
             else keystoreProps?.let { signingConfigs.getByName("release") }
+        }
+        create("fast") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            matchingFallbacks += "release"
         }
     }
 
@@ -174,6 +184,8 @@ android {
         unitTests.isIncludeAndroidResources = true
         // Release suites load many SDK sandboxes; recycle workers before they exhaust the heap.
         unitTests.all {
+            // Robolectric needs JDK 21 for Android 16 (API 36). App bytecode remains at 17.
+            it.javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
             it.maxHeapSize = "1024m"
             it.forkEvery = 12
         }
@@ -183,10 +195,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
         isCoreLibraryDesugaringEnabled = true // required by the jellyfin ffmpeg decoder
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
     }
 
     // ★ AGP puts a "Dependency metadata" blob in the APK signing block by default —
@@ -212,6 +220,7 @@ android {
             "META-INF/*.DSA",
             "META-INF/*.RSA",
             "META-INF/BC*",
+            "META-INF/LICENSE.md",
             "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
             "META-INF/DEPENDENCIES",
             "META-INF/INDEX.LIST",
@@ -264,6 +273,12 @@ androidComponents {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
+    constraints {
+        // media3-common 1.9.0 still pins Guava 33.3.1-android (CVE-2026-102554).
+        implementation(libs.guava)
+    }
+
     implementation(project(":core-fs"))
     implementation(project(":fs-local"))
     implementation(project(":fs-archive"))
@@ -282,7 +297,7 @@ dependencies {
     implementation("com.tom-roush:pdfbox-android:2.0.27.0") {
         exclude(group = "org.bouncycastle")
     }
-    implementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
+    implementation(libs.bcpkix.jdk18on)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
@@ -296,8 +311,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     // SSH terminal: Termux terminal emulator + render view (GPLv3, in-tree)
-    implementation("com.github.termux.termux-app:terminal-view:v0.118.0")
-    implementation("com.github.termux.termux-app:terminal-emulator:v0.118.0")
+    implementation("com.github.termux.termux-app:terminal-view:v0.118.3")
+    implementation("com.github.termux.termux-app:terminal-emulator:v0.118.3")
 
     // Media playback: ExoPlayer (own demuxer, full MKV/MP4) + ffmpeg audio software decode (AC3/EAC3/DTS/TrueHD, etc.)
     implementation(libs.androidx.media3.exoplayer)
@@ -317,12 +332,12 @@ dependencies {
     // scrypt for backup / password encryption (see secure/Secrets.kt).
     // ★ APK delta is 0: bcprov is already bundled via :fs-restic / :fs-network;
     //   this just exposes it to :app at compile time.
-    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+    implementation(libs.bcprov.jdk18on)
 
     // XAPK packing, tree-key codec, sort rules etc. — pure JVM unit tests
     testImplementation("junit:junit:4.13.2")
     // Real restic fixtures in JVM UI tests use this decoder instead of Android JNI.
-    testImplementation("io.airlift:aircompressor:0.25")
+    testImplementation(libs.aircompressor)
 
     // Unit tests for Android-bound classes like PaneViewModel (see PaneViewModelRestoreTest):
     // - robolectric provides a **real** Android framework implementation inside
@@ -332,7 +347,7 @@ dependencies {
     //   we can deterministically drain the coroutines queued on viewModelScope
     //   before asserting.
     // Both are testImplementation only — never shipped in the APK.
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core-ktx:1.6.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
 }

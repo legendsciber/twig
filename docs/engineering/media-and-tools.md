@@ -9,15 +9,29 @@ Update this reference in place when behavior changes.
 Viewers: `TextViewerActivity` / `HexViewerActivity` / `ImageViewerActivity` /
 `MediaPlayerActivity` (ExoPlayer + ffmpeg software audio decoding).
 In the video player, double-tapping the left or right third seeks backward or forward by
-5 seconds; double-tapping the middle cycles video zoom (1×–4×) and a two-finger pinch
-zooms/pans the picture with the same 1×–4× range. Dragging the seek bar pauses playback
-and seeks live so the frame under the finger previews, then resumes from the released
-position if it was playing before. Horizontal swipes slide in a preview of the adjacent
-photo or video (`MediaPreviewCache`) and switch on release: videos change in place, while
-images hand the same media sequence to `ImageViewerActivity`.
+5 seconds; double-tapping the middle cycles video zoom (1×, 3×, 6×, 10×) and a two-finger
+pinch zooms around its focus and pans up to 10×. While zoomed above 1×, one-finger drags
+pan the picture instead of paging or changing brightness/volume. Dragging the seek bar
+pauses playback and seeks live so the frame under the finger previews, then resumes from
+the released position if it was playing before. Horizontal swipes slide both sides:
+the current picture moves out while `MediaPreviewCache` supplies the adjacent photo or
+video frame sliding in; videos change in place, images hand the same media sequence to
+`ImageViewerActivity`, and paging stops at folder ends.
 
 Android property files such as `build.prop` open in the built-in text viewer
 with configuration syntax highlighting and can be edited when writable.
+The default text route also recognizes formats such as vCard (`.vcf`), iCalendar
+(`.ics`), subtitle files and configuration lists (`.list`). Known text filenames
+such as `README`, `Dockerfile` and `.editorconfig` skip extensionless content
+sniffing. Saved default apps take precedence.
+
+Vertical PDF drags slide the floating toolbar out of view when reading forward
+and bring it back when scrolling up. Tapping the page toggles the toolbar. The
+page strip keeps its viewport size throughout the gesture.
+
+For incoming PDF attachments, the viewer retains a seekable descriptor across
+password prompts and gives each renderer a duplicate. Pipes are copied once to
+an unlinked temporary file. Closing the viewer releases any pending descriptor.
 
 On Android 15 and later, the built-in PDF viewer requests text and highlight
 annotations from the platform renderer for page previews, zoom tiles and
@@ -38,13 +52,33 @@ mark, or a note opens its thread. Replies follow the PDF's reply
 references and rich-text strings fall back to plain text. Comment hit testing
 shares the page transform used by the annotation overlay.
 
+EPUB opens in a read-only WebView. A per-book ZIP read batch serves manifest
+resources on a random HTTPS origin with network, script, file and content access
+disabled. Metadata documents are limited to 2 MiB each and chapter resources to
+16 MiB each. HTML chapters use a device-width viewport with 3% side margins,
+wrapping text and proportional image scaling. Images use their intrinsic width
+instead of stretching to percentage widths. Images and common image wrappers
+do not float, so captions can wrap below wide illustrations. Images keep inline
+em heights. Use overflow-wrap: break-word so long strings can wrap without
+reducing the intrinsic minimum width of short table labels to one character. Wide tables scroll horizontally within the page.
+Preformatted blocks preserve line breaks and scroll horizontally as a unit.
+For listings split into sibling divs, external stylesheets supply monospace
+classes to identify groups of lines with a shared horizontal scrollbar.
+The toolbar follows the OPF spine and lists EPUB 3 navigation links
+or EPUB 2 NCX entries, falling back to spine filenames. Vertical drags slide the toolbar.
+A fresh upward swipe at the bottom opens the next chapter, and a downward swipe
+at the top opens the previous chapter at its beginning. Pinching changes WebView text
+zoom (50–300%) and reflows the chapter around the approximate reading position.
+Chapter index, text zoom and vertical scroll offset are saved by source and path. DRM and fixed-layout pagination are
+outside this viewer.
+
 HTML opens in the built-in preview by default. WebView streams the full document
 directly from its filesystem backend. With automatic encoding, Twig samples up to
 8 KiB from that same stream. The pencil prepares the source view on demand,
 including decoding, highlighting and checking whether the file is writable. It
 opens the editor when editing is available and the read-only source otherwise.
-Source reads are capped at 1 MiB, and truncated files cannot be edited. Relative
-resources continue to resolve from the document directory. HTML previews have separate JavaScript and external
+The editor lays out bounded windows of large sources. Relative resources continue
+to resolve from the document directory. HTML previews have separate JavaScript and external
 resource toggles, both off by default. Choices stay on this device and are keyed
 to the source and path for local, SAF and registered connection documents. Other
 virtual sources keep their choices for the current viewer session. WebView enables
@@ -109,22 +143,31 @@ The text overlay keeps an 8 dp minimum gap above the viewport bottom or visible 
 In best-fit mode its bottom edge can extend at most 1.2 subtitle line heights
 below the picture. This follows the current font size and scale.
 
+Image info offers Remove EXIF for writable local JPEGs with an EXIF APP1 segment.
+After confirmation, replace the original via a sibling temporary file without
+recompressing pixels. Keep only non-default EXIF orientation to preserve rotation and mirroring. XMP and
+other non-EXIF metadata remain.
+
 Image browsing from a folder, search results or external image opens includes both images
-and videos in the pane's order. Paging onto a video slides in its preview (video frame
-thumbnail) and hands the same media sequence to `MediaPlayerActivity`; horizontal swipes in
-the video player page through that sequence, switching videos in place and opening images
-in `ImageViewerActivity`. Image-only slideshow scans still collect images recursively.
+and videos in the pane's order. Paging onto a video slides in its preview frame and hands
+the same media sequence to `MediaPlayerActivity`; horizontal swipes in the video player
+slide the current video out and page through that sequence, switching videos in place and
+opening images in `ImageViewerActivity`. Image-only slideshow scans still collect images
+recursively.
 
 When paging or playing a slideshow, the image viewer reapplies the current double-tap
 zoom mode (fit, fill, or actual size) to each image. The new image is centered and
 its scale is calculated from its own dimensions, independent of the previous image's
-pinch zoom and pan. Photo pinch zoom allows up to 4× the fit/actual base scale. A drag pans
-the current image as far as its edge allows. Only horizontal drags turn pages: vertical
+pinch zoom and pan. Photo pinch zoom allows up to 10× the fit/actual base scale. A drag pans
+the current image as far as its edge allows. Only horizontal drags turn pages; vertical
 drags pan a zoomed image and never move to the previous/next item, and vertical flings are
 ignored by paging. A fling within a zoomed image continues panning with inertia
 and stops at the image edge. An outward drag that starts within 12 dp of the image edge
 moves the current and cached adjacent images together with a 12 dp gap. A short page drag
 returns to the current image unless released with a fling in the same direction.
+Manual swipes and previous/next buttons stop at the first and last images.
+An outward drag moves the image slightly against resistance, then springs back
+on release.
 For an uncached adjacent image, a committed swipe keeps the current image visible
 with a loading indicator, then slides in the new image when decoding finishes.
 A reverse page swipe while the current image is still visible cancels the pending
@@ -161,7 +204,9 @@ back as a non-animated drawable and takes the static decode path. The content
 sniffer recognizes the AVIF and HEIC brands (`FileSniff`) so extensionless files
 land in the same table.
 An extensionless file recognized as audio opens in the music player with its
-original name. Music inside mounted restic repositories and archives uses an in-memory queue
+original name. Opening an audio file queues music from the same folder by default.
+With “Autoplay music in the same folder” off, only the opened track enters the queue.
+Music inside mounted restic repositories and archives uses an in-memory queue
 (`Playlist.TEMP`), with same-directory siblings and ordinary playback controls.
 These tracks cannot be favorited, saved into playlists or exported; player exit
 clears the queue. Resolve them through the live filesystem, without reopening a
@@ -174,6 +219,9 @@ foreground service, notification and media session available. Play from the end 
 at the first track in the current playback order. Previous from the ended position
 selects the preceding track, or restarts a single track. Skipping or seeking from the
 end leaves playback paused until Play.
+PlaylistStore reuses one parsed snapshot while the serialized preference matches.
+Keep favorite checks read-only and defer hidden drawer updates until opening.
+
 Network music uses `AudioCache` to share disk blocks between playback, waveform
 reads and prefetch. Entry locks protect state only: remote open/close runs outside
 those locks. Eviction, retention changes and cache clearing invalidate entries and
@@ -217,6 +265,9 @@ same for every episode. Scope is per file, falling back per series (`Episodes` p
 queue's first episode for a media server, whose names are titles); only deliberate choices are
 written, never what the player auto-selected, or one wrong default would be frozen forever.
 One switch covers all three (`Prefs.rememberMediaPrefs`) — they are one wish, not three.
+Editor and Hex color schemes default to Follow app (Twig): Monokai in app dark mode
+and GitHub Light in app light mode. Fixed schemes retain their saved indices;
+`CodeColorTheme` resolves the shared preference and supplies the picker.
 The hex table itself is `HexPane` (one RecyclerView + one `HexSource` + the row rendering),
 shared by the viewer and `HexCompareActivity`; highlights come from a single `hits` hook, so
 search hits and byte differences take the same rendering path.
@@ -235,6 +286,15 @@ Binary files contribute no lines. The embedded reader omits the summary when a
 required file exceeds its 4 MiB read limit or its content is unavailable.
 
 ## Terminal to pane navigation
+
+Swipe the two-row quick bar horizontally for symbols. The first page keeps slash,
+pipe and hyphen. The symbol page uses backtick, dollar and tilde in those positions.
+Hold a key for its corner symbol. Shift swaps the two actions and stays active across inputs and pages until tapped again.
+Tap a bracket pair to place the cursor inside it or hold for the opening bracket. The floating chevron toggles both pages together.
+
+
+While the terminal has focus, hold Volume Up and type 1–9 or 0 to send F1–F9 or F10.
+A standalone Volume Up tap raises the volume on release.
 
 The terminal's extra-key rows keep their left-to-right key order in every locale.
 
@@ -256,6 +316,10 @@ Where the directory itself comes from is its own problem, see
 Thumbnails: `Thumbs` (the engine). Two cache layers: an in-memory LruCache and a
 100 MB disk LRU under `cacheDir/thumbs`. Most file thumbnails use the path-independent
 key md5(name:size:mtime), so moving or remounting can reuse them.
+EPUB thumbnails read only the container, package and declared cover image (up to
+8 MiB). EPUB 3 cover-image takes precedence over EPUB 2 cover metadata. Network
+books follow the network thumbnail preference. Missing or unreadable covers
+leave the file icon in place.
 HTML thumbnails come from the WebView favicon callback when the user opens the
 page. WebView handles inline image URLs directly. The cache key includes source,
 path, size and modification time because relative icons can differ across directories. Rows read this cache without opening
@@ -269,6 +333,12 @@ seekable real file so they are generated for local files only. Files inside arch
 count as "network" (the host may live on SMB). Failures get a 60 s cooldown (not a
 permanent blocklist); the generation queue is FIFO with 2 threads; collapsing a
 directory calls `cancelPending` to drop its queued work.
+
+The music player can show an audio thumbnail from the file list while loading
+full-size artwork. It also observes thumbnail completions for the current track.
+If full-size extraction fails, the artwork loader can use the disk thumbnail.
+Only successful full-size results enter the shared artwork cache.
+
 **App icons do not go through thumbnails** (2026-08-06): icons for APK files and for
 "Apps" tree entries (scheme `apps`) come straight from `FileIcons` asking the
 PackageManager (keys `apk <path>` and `pkg:<package>`), asynchronously and with its own
@@ -311,3 +381,52 @@ before 2026-07-28 there was a `diffTheme()` that **unconditionally** fell back t
 GitHub Light based on background lightness, because the background was not following
 the theme and dark themes were unreadable. The root cause was the background, not
 whether the theme should be used.
+
+## Unified text editing
+
+`TextViewerActivity` is the stable entry to the shared
+`LargeEditorActivity` / `LargeTextView` host. Sources up to 1 MiB use full Unicode documents;
+larger files retain original encoded-byte windows. Both reuse persistent `ByteDocument`
+snapshots and bounded layouts. Document positions can differ from original file offsets.
+Selection spans windows; only Unicode-mode documents offer Select all. Encoding, saving,
+limits and device checks are maintained in [the editor guide](../large-file-editor.md).
+Unknown, unsupported large-file encodings and malformed input retain bounded read-only
+recovery and strict UTF-8-copy conversion. Accepted edits and malformed original bytes
+remain available through Save as.
+GB boundary checkpoints
+and finite-state block summaries follow immutable sources. A first ambiguous distant seek
+may require prefix IO. Legacy literal matching uses decoded streaming KMP to exclude ASCII
+trail-byte false matches; UTF literal matching stays on its existing byte path.
+`BatchReplace` streams literal matching across pieces; regex uses
+complete logical lines or an explicit range capped at 256 KiB. Android regex runs in the
+non-exported `:large_regex` service process, with a killable matching deadline, never on the
+UI/session thread. Replacement previews publish only against their captured document revision
+and form one undo step. `TextSearch` reuses its scanner with early exit; previous literal search
+reads backwards and regex search retains complete line context. Single replacement requires the
+matched revision and publishes the edit together with the next hit in one window update.
+The search panel owns single/all replacement and a checkable find-in-selection icon beside
+the query. Checked uses the captured selection; unchecked searches the entire file. This
+scope is shared by navigation, highlights and replacements; the toolbar has no separate batch dialog.
+An adjacent Aa toggle controls case sensitivity for all three modes, defaults on and survives
+rotation. Literal ignore-case uses streaming Unicode code-point KMP with original byte offsets;
+it has no regex line/range cap. Regex ignore-case prepends Unicode-aware flags without adding
+capture groups; explicit inline flags still apply. Back or the toolbar search action closes
+the panel, which has no separate close button.
+Opening search with selected text captures that range, which survives match navigation and
+rotation. Edits adjust its byte bounds. Cross-line regex keeps the selected scope and is
+disabled when its editing-document range exceeds 256 KiB. Smaller selections remain
+available on large files. The mode menu shows the limit reason; toggling to an oversized
+file range or executing after growth reports the limit inline without changing the mode.
+Search retains the loaded window and scroll offsets for visible hits; offscreen hits scroll
+only as far as needed to become visible. Search paints cached window-local amber backgrounds (stronger for the current
+hit), without selecting text or showing handles. Matching runs off the UI thread with bounded
+context; drawing visits visible hits, including independently retained rows. The editor overlays Hex View's `FastScrollBar` on the physical right, conflates
+pending seeks and preserves an off-screen caret. Unloaded text uses byte proportions; a fully
+loaded document uses its pixel scroll range. `LineIndex` counts LF/CRLF by immutable 64 KiB
+source blocks and caches rope-subtree sums. Local files index in cooperative background turns;
+remote files only observe downloaded pages unless a complete scan is explicitly confirmed.
+Unknown line prefixes render `…`; wrapped/leading partial continuations do not repeat numbers.
+Gutter-width growth preserves the visible anchor and exact EOF. Dense edits materialize their changed interval once, preserving outer
+source ranges. Sealed batch spools close idle descriptors; reclaim files only after undo/redo,
+saved and exported snapshots no longer reference them. See the
+[batch replacement report](../benchmarks/large-editor-2026-11-12/phase-4.md).

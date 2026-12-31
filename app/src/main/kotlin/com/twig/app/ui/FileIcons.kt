@@ -77,6 +77,16 @@ object FileIcons {
         return if (sniffed.isNullOrEmpty()) byName(file) else byName(com.twig.app.FileSniff.typedTwin(file, sniffed))
     }
 
+    fun bindBase(view: ImageView, file: XFile, base: Int = baseIconRes(file)) {
+        if (base == R.drawable.ic_file_doc) {
+            DocumentIcons.icon(view.resources, file.extension)?.let {
+                view.setImageBitmap(it)
+                return
+            }
+        }
+        view.setImageResource(base)
+    }
+
     private fun byName(file: XFile): Int = when {
         // Entries in the "Apps" tree (.apk / .xapk for split APKs) uniformly use the apk icon as the base,
         // the real app icon is fetched live from PackageManager below by "pkg:" key (filled in async, doesn't go through the thumbnail pipeline)
@@ -86,7 +96,10 @@ object FileIcons {
         OpenFiles.isPlaylist(file) -> R.drawable.ic_md_playlist
         OpenFiles.isAudio(file) -> R.drawable.ic_file_audio
         OpenFiles.isImage(file) -> R.drawable.ic_file_image
+        file.extension == "epub" -> R.drawable.ic_file_epub
         file.extension == "pdf" -> R.drawable.ic_file_pdf
+        Thumbs.isHtml(file) -> R.drawable.ic_file_html
+        file.extension == "md" || file.extension == "markdown" -> R.drawable.ic_file_markdown
         OpenFiles.isDoc(file) || OpenFiles.isText(file) -> R.drawable.ic_file_doc
         OpenFiles.isArchive(file) -> R.drawable.ic_file_archive
         OpenFiles.isApk(file) -> R.drawable.ic_file_apk
@@ -201,7 +214,7 @@ object FileIcons {
         "trash" -> R.drawable.ic_trash
         "git" -> R.drawable.ic_git
         "restic" -> R.drawable.ic_restic
-        com.twig.app.AppsFileSystem.SCHEME -> R.drawable.ic_file_apk
+        com.twig.app.AppsFileSystem.SCHEME -> R.drawable.ic_apps
         // Archive schemes (a mounted archive's own root row), not extensions
         "zip", "7z", "rar", "tar", "gz", "xz", "bz2", "zst" -> R.drawable.ic_file_archive
         else -> R.drawable.ic_storage // local / unknown type
@@ -224,7 +237,7 @@ object FileIcons {
     fun bind(view: ImageView, file: XFile, onTyped: (() -> Unit)? = null, useSavedDefault: Boolean = false) {
         if (!view.canShowIcon()) return
         val base = baseIconRes(file)
-        view.setImageResource(base)
+        bindBase(view, file, base)
         if (useSavedDefault) {
             val target = DefaultApps.configured(view.context, file)
             if (target != null) {
@@ -291,7 +304,7 @@ object FileIcons {
             val res = baseIconRes(file)
             main.post {
                 if (view.iconRequest != key || !view.canShowIcon()) return@post
-                view.setImageResource(res)
+                bindBase(view, file, res)
                 onTyped?.invoke()
             }
         }

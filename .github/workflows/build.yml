@@ -94,12 +94,14 @@ jobs:
           APKs are signed with this fork's persistent signing key so future releases install as updates over each other. Releases up to 1.21.0 used temporary CI keys: back up your data and uninstall that build once before installing this release. They still cannot upgrade over an official Twig installation.
 
           ## Changes / Değişiklikler
-          - Video player: swipe left/right to page through the folder's videos and photos with slide-in previews; double-tap the left/right third to seek 5 seconds; double-tap the middle or pinch to zoom the video (1x-4x).
-          - Seek bar: dragging pauses playback and previews the frame under your finger live; releasing seeks there and resumes.
-          - Image viewer: videos are included in folder order with slide previews, vertical swipes no longer page, and photo pinch zoom reaches further.
-          - Video oynatıcı: sağa/sola kaydırma klasördeki video ve fotoğrafları önizlemeli olarak geçer; sol/sağ üçe çift dokunma 5 saniye sarar; ortaya çift dokunma veya iki parmakla pinch videoyu yakınlaştırır (1x-4x).
-          - İlerleme çubuğu: basılı tutup sürüklerken video duraklar ve parmağınızın altındaki kare canlı görünür; bırakınca oradan devam eder.
-          - Fotoğraf görüntüleyici: videolar klasör sırasına önizlemeli olarak dahil edilir, yukarı/aşağı kaydırma sayfa değiştirmez ve fotoğraf pinch zoom üst sınırı artırıldı.
+          - Synced with upstream Twig 1.20.1 (Android 16 target, new text editor, Hex and preview improvements).
+          - Paging: the current video slides out while the adjacent photo/video preview slides in; paging stops at folder ends.
+          - Video zoom: pinch around the pinch point up to 10x, double-tap the middle for 1x/3x/6x/10x, drag to pan while zoomed.
+          - Photo pinch zoom reaches 10x; vertical swipes do not page; seek-bar scrubbing previews frames live and resumes on release.
+          - Upstream Twig 1.20.1 ile senkronize edildi (Android 16 hedefi, yeni metin editörü, Hex ve önizleme iyileştirmeleri).
+          - Geçişler: mevcut video dışarı kayarken yandaki fotoğraf/video önizlemesi içeri kayar; klasör başı ve sonunda durur.
+          - Video zoom: iki parmakla tutulan noktadan 10x'e kadar, ortaya çift dokunma 1x/3x/6x/10x, zoomdayken sürükleyerek gezinme.
+          - Fotoğraf pinch zoom 10x'e çıkarıldı; yukarı/aşağı kaydırma sayfa değiştirmez; ilerleme çubuğu sürükleme canlı kare önizler ve bırakınca devam eder.
           EOF
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.apk --repo "$GITHUB_REPOSITORY" --clobber

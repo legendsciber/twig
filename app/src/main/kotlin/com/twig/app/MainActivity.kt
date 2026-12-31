@@ -16,33 +16,39 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.twig.app.share.ShareTreeLabels
 import com.twig.app.databinding.ActionStripBinding
 import com.twig.app.databinding.ActivityMainBinding
 import com.twig.app.databinding.DialogFtpBinding
 import com.twig.app.databinding.DialogSmbBinding
 import com.twig.app.databinding.DialogWebdavBinding
-import com.twig.app.ui.CompareActivity
-import com.twig.app.ui.FileClipboard
-import com.twig.app.ui.IndexScanService
-import com.twig.app.ui.showIndexScanProgress
+import com.twig.app.ui.compare.CompareActivity
+import com.twig.app.ui.pane.FileClipboard
+import com.twig.app.ui.index.IndexScanService
+import com.twig.app.ui.index.showIndexScanProgress
 import com.twig.app.share.WebShare
 import com.twig.app.ui.OpenType
-import com.twig.app.ui.PaneFragment
-import com.twig.app.ui.PaneViewModel
+import com.twig.app.ui.pane.PaneFragment
+import com.twig.app.ui.pane.PaneViewModel
 import com.twig.app.ui.DestinationState
-import com.twig.app.ui.ShareDialogs
-import com.twig.app.ui.TerminalActivity
+import com.twig.app.ui.share.ShareDialogs
+import com.twig.app.ui.terminal.TerminalActivity
 import com.twig.app.ui.sizeIconsLikeRows
 import com.twig.core.FsRegistry
 import com.twig.core.XFile
@@ -60,6 +66,7 @@ import kotlinx.coroutines.withContext
  * - Landscape: two panes side-by-side, action strip in the middle, touch determines the active pane.
  */
 class MainActivity : TwigActivity(), PaneFragment.Host {
+    override val insetMode = InsetMode.FULLSCREEN_TOGGLE
 
     private lateinit var b: ActivityMainBinding
     private val toolbarSource by lazy {
@@ -240,8 +247,15 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
                     Toast.makeText(this, getString(R.string.saf_failed, persisted.exceptionOrNull()?.message ?: ""), Toast.LENGTH_LONG).show()
                     return@registerForActivityResult
                 }
+                SafFileSystem.restoreRoot(this, uri)
                 AndroidDataAccess.instance?.refresh()
                 onSafGrantsChanged()
+                val docs = WebShare.session?.documents
+                if (docs != null && ShareTreeLabels.owns(this, uri)) lifecycleScope.launch {
+                    if (withContext(Dispatchers.IO) { ShareTreeLabels.remember(applicationContext, docs, uri) }) {
+                        refreshTrees()
+                    }
+                }
                 if (!fromVolume) activePane()?.viewModel?.expandGroup("saf")
             }
         }
@@ -271,7 +285,9 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (savedInstanceState == null) AppTheme.shuffleOnLaunch(this)
         super.onCreate(savedInstanceState)
+        registerBackHandler { handleBack() }
         safFromVolume = savedInstanceState?.getBoolean("safFromVolume") ?: false
         if (Prefs.rememberLocation(this)) activeIndex = Prefs.activePane(this)
         b = ActivityMainBinding.inflate(layoutInflater)
@@ -338,6 +354,12 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+            Prefs.paletteChoice(this) == AppTheme.Palette.RANDOM) {
+            val previous = Prefs.palette(this)
+            Prefs.shufflePalette()
+            if (Prefs.palette(this) != previous) AppTheme.changePalette(this)
+        }
         readRevealExtras(intent)
         readMountExtras(intent)
         readLocateExtras(intent)
@@ -364,7 +386,7 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
 
     private fun openInstantSearch(pane: PaneFragment) {
         if (instantSearchDialog?.isShowing == true) return
-        instantSearchDialog = com.twig.app.ui.showInstantIndexSearch(this, pane) { dismissed ->
+        instantSearchDialog = com.twig.app.ui.index.showInstantIndexSearch(this, pane) { dismissed ->
             if (instantSearchDialog === dismissed) instantSearchDialog = null
         }
     }
@@ -440,8 +462,7 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
         activePane()?.reveal(target, focus)
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    private fun handleBack() {
         if (destinationSource() != null) { finishDestination(cancelled = true); return }
         if (activePane()?.handleBack() == true) return // inside a takeover view: go up a level / exit the takeover view
         if (activePane()?.viewModel?.unmountPinnedEntry() == true) return
@@ -450,7 +471,7 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
         // running in its own task, so this brings that task forward rather than starting anything.
         if (activePane()?.unmountLocated() == true) {
             startActivity(
-                Intent(this, com.twig.app.ui.TerminalActivity::class.java)
+                Intent(this, com.twig.app.ui.terminal.TerminalActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
             return
@@ -473,7 +494,7 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
             }
             Prefs.BackAction.CLOSE -> Unit
         }
-        @Suppress("DEPRECATION") super.onBackPressed()
+        onBackPressedDispatcher.onBackPressed()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -520,7 +541,7 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
     }
 
     private fun consumeFinishedTransfer() {
-        com.twig.app.ui.ShareTransfers.attach(this)
+        com.twig.app.ui.share.ShareTransfers.attach(this)
         activePane()?.takeIf { it.isReady() }?.let { pane ->
             com.twig.app.ui.Transfers.consumeFinished()?.let { pane.finishTransfer(it) }
         }
@@ -677,7 +698,7 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
 
         s.asTerm.setOnClickListener { TerminalActivity.resume(this) }
         s.asMusic.setOnClickListener {
-            startActivity(Intent(this, com.twig.app.ui.MusicPlayerActivity::class.java))
+            startActivity(Intent(this, com.twig.app.ui.player.MusicPlayerActivity::class.java))
         }
         s.asSwap.setOnClickListener { setActiveIndex(1 - activeIndex, animateSwitch = true) }
         s.asSwap.setOnLongClickListener { showCurrentDirInOtherPane(); true }
@@ -740,7 +761,7 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
                     setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.white))
                     setImageResource(item.icon)
                     setOnClickListener { anchor ->
-                        if (item.canHide) action.performClick() else showStripOverflow(anchor)
+                        if (item.canHide) action.callOnClick() else showStripOverflow(anchor)
                     }
                     setOnLongClickListener { action.performLongClick() }
                 }
@@ -878,6 +899,7 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
         }
         val confirm = !cancelled || state.returnToConfirmation
         state.choosingDestination = false
+        siblingOf(source)?.finishDestinationSelection()
         state.returnToConfirmation = false
         if (!confirm) state.clear()
         setActiveIndex(source.paneIndex, animateSwitch = true)
@@ -945,6 +967,8 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
             activeIndex = i
             Prefs.setActivePane(this, i)
             applyLayoutMode(animateSwitch)
+            paneAt(i)?.viewModel?.refreshOnActivation()
+            if (Prefs.dualPane(this)) paneAt(1 - i)?.viewModel?.refreshOnActivation()
             // The two panes can land on sources with different capabilities (one local, one a media server); switching active pane means recomputing the action strip — ★ must happen **after** activeIndex updates, otherwise we still read the previous pane
             syncStripEnabled()
         }
@@ -1190,7 +1214,7 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
             d.etUser.setText(it.user); d.etPass.setText(it.password); d.etDomain.setText(it.domain)
             d.smb1.isChecked = it.smb1
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(if (edit == null) getString(R.string.action_connect_smb) else getString(R.string.server_edit))
             .setView(d.root)
             .setNegativeButton(R.string.dialog_cancel, null)
@@ -1200,7 +1224,6 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
                 // server (the root lists every share), "Public/Photos" roots the
                 // connection at that directory. See SmbFileSystem.
                 val share = d.etShare.text.toString().trim().trim('/')
-                if (host.isEmpty()) return@setPositiveButton
                 saveServer(
                     edit,
                     SavedConnection(
@@ -1215,6 +1238,9 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
                 )
             }
             .show()
+        dialog.enableServerSaveWhen(d.etHost) {
+            d.etHost.text.isNotBlank()
+        }
     }
 
     private fun showFtpDialog(edit: SavedConnection? = null) {
@@ -1224,13 +1250,12 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
             d.etPath.setText(it.share)
             d.etUser.setText(it.user); d.etPass.setText(it.password)
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(if (edit == null) getString(R.string.action_connect_ftp) else getString(R.string.server_edit))
             .setView(d.root)
             .setNegativeButton(R.string.dialog_cancel, null)
             .setPositiveButton(R.string.dialog_ok) { _, _ ->
                 val host = d.etHost.text.toString().trim()
-                if (host.isEmpty()) return@setPositiveButton
                 saveServer(
                     edit,
                     SavedConnection(
@@ -1245,6 +1270,9 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
                 )
             }
             .show()
+        dialog.enableServerSaveWhen(d.etHost) {
+            d.etHost.text.isNotBlank()
+        }
     }
 
     private fun showSftpDialog(edit: SavedConnection? = null) {
@@ -1258,18 +1286,17 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
             keyPathTarget = d.etKey
             runCatching {
                 keyPickerLauncher.launch(
-                    com.twig.app.ui.PickerActivity.intent(this, getString(R.string.sftp_pick_key)),
+                    com.twig.app.ui.share.PickerActivity.intent(this, getString(R.string.sftp_pick_key)),
                 )
             }
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(if (edit == null) getString(R.string.action_connect_sftp) else getString(R.string.server_edit))
             .setView(d.root)
             .setNegativeButton(R.string.dialog_cancel, null)
             .setPositiveButton(R.string.dialog_ok) { _, _ ->
                 val host = d.etHost.text.toString().trim()
                 val user = d.etUser.text.toString().trim()
-                if (host.isEmpty() || user.isEmpty()) return@setPositiveButton
                 saveServer(
                     edit,
                     SavedConnection(
@@ -1288,6 +1315,9 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
                 )
             }
             .show()
+        dialog.enableServerSaveWhen(d.etHost, d.etUser) {
+            d.etHost.text.isNotBlank() && d.etUser.text.isNotBlank()
+        }
     }
 
     private fun showWebdavDialog(edit: SavedConnection? = null) {
@@ -1296,13 +1326,12 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
             d.etName.setText(it.name); d.etUrl.setText(it.host)
             d.etUser.setText(it.user); d.etPass.setText(it.password)
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(if (edit == null) getString(R.string.action_connect_webdav) else getString(R.string.server_edit))
             .setView(d.root)
             .setNegativeButton(R.string.dialog_cancel, null)
             .setPositiveButton(R.string.dialog_ok) { _, _ ->
                 val url = d.etUrl.text.toString().trim()
-                if (!url.startsWith("http")) return@setPositiveButton
                 saveServer(
                     edit,
                     SavedConnection(
@@ -1315,6 +1344,9 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
                 )
             }
             .show()
+        dialog.enableServerSaveWhen(d.etUrl) {
+            d.etUrl.text.toString().trim().toHttpUrlOrNull() != null
+        }
     }
 
     private fun showS3Dialog(edit: SavedConnection? = null) {
@@ -1325,13 +1357,12 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
             d.etBucket.setText(it.share); d.etRegion.setText(it.region)
             d.cbPathStyle.isChecked = it.pathStyle
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(if (edit == null) getString(R.string.action_connect_s3) else getString(R.string.server_edit))
             .setView(d.root)
             .setNegativeButton(R.string.dialog_cancel, null)
             .setPositiveButton(R.string.dialog_ok) { _, _ ->
                 val endpoint = d.etEndpoint.text.toString().trim()
-                if (!endpoint.startsWith("http")) return@setPositiveButton
                 saveServer(
                     edit,
                     SavedConnection(
@@ -1347,6 +1378,10 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
                 )
             }
             .show()
+        dialog.enableServerSaveWhen(d.etEndpoint, d.etKey, d.etSecret) {
+            d.etEndpoint.text.toString().trim().toHttpUrlOrNull() != null &&
+                d.etKey.text.isNotBlank() && d.etSecret.text.isNotBlank()
+        }
     }
 
     /**
@@ -1367,13 +1402,12 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
         }
         val title =
             if (type == "emby") R.string.action_connect_emby else R.string.action_connect_jellyfin
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(if (edit == null) getString(title) else getString(R.string.server_edit))
             .setView(d.root)
             .setNegativeButton(R.string.dialog_cancel, null)
             .setPositiveButton(R.string.dialog_ok) { _, _ ->
                 val url = d.etUrl.text.toString().trim().trimEnd('/')
-                if (!url.startsWith("http")) return@setPositiveButton
                 val user = d.etUser.text.toString().trim()
                 val apiKey = d.etApiKey.text.toString().trim()
                 // Address or user changed = new identity; invalidate token/userId together, otherwise
@@ -1387,13 +1421,17 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
                         password = d.etPass.text.toString(),
                         name = d.etName.text.toString().trim(),
                         apiKey = apiKey,
-                        token = if (same) edit!!.token else "",
-                        userId = if (same) edit!!.userId else "",
+                        token = if (same) edit.token else "",
+                        userId = if (same) edit.userId else "",
                     ),
                     "media",
                 )
             }
             .show()
+        dialog.enableServerSaveWhen(d.etUrl, d.etUser, d.etApiKey) {
+            d.etUrl.text.toString().trim().toHttpUrlOrNull() != null &&
+                (d.etUser.text.isNotBlank() || d.etApiKey.text.isNotBlank())
+        }
     }
 
     // ---- Menu ----
@@ -1475,7 +1513,7 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
     }
 
     private fun openMusicPlaying() {
-        startActivity(Intent(this, com.twig.app.ui.MusicPlayerActivity::class.java).putExtra(com.twig.app.ui.MusicPlayerActivity.EXTRA_AUTO_PLAY, true))
+        startActivity(Intent(this, com.twig.app.ui.player.MusicPlayerActivity::class.java).putExtra(com.twig.app.ui.player.MusicPlayerActivity.EXTRA_AUTO_PLAY, true))
     }
 
     private fun showViewModeDialog() {
@@ -1503,14 +1541,60 @@ class MainActivity : TwigActivity(), PaneFragment.Host {
             getString(R.string.theme_system_oled),
         )
         val current = modes.indexOf(Prefs.themeMode(this)).coerceAtLeast(0)
-        AlertDialog.Builder(this)
+        val swatches = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+        }
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.action_theme)
             .setSingleChoiceItems(labels, current) { dlg, which ->
                 Prefs.setThemeMode(this, modes[which])
                 dlg.dismiss()
             }
+            .setView(android.widget.HorizontalScrollView(this).apply {
+                isFillViewport = true
+                addView(swatches)
+            })
             .setNegativeButton(R.string.dialog_cancel, null)
-            .show()
+            .create()
+        val size = (48 * resources.displayMetrics.density).toInt()
+        val selected = Prefs.paletteChoice(this)
+        for (palette in AppTheme.Palette.entries) {
+            // Start from the base theme so Green never inherits the current overlay.
+            val preview = resources.newTheme().apply {
+                applyStyle(R.style.Theme_Twig, true)
+                if (palette.overlay != 0) applyStyle(palette.overlay, true)
+            }
+            val color = resources.getColor(R.color.primary, preview)
+            val button = AppCompatImageButton(this, null, 0).apply {
+                contentDescription = getString(palette.label)
+                isFocusable = true
+                foreground = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x33000000), null, null,
+                )
+                isSelected = palette == selected
+                background = InsetDrawable(GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    if (palette == AppTheme.Palette.RANDOM) {
+                        colors = intArrayOf(0xFFCB5050.toInt(), 0xFF9752BD.toInt(), 0xFF3478C5.toInt(), 0xFF24865B.toInt(), 0xFFE69A24.toInt())
+                        orientation = GradientDrawable.Orientation.TL_BR
+                    } else setColor(color)
+                }, size / 6)
+                val random = palette == AppTheme.Palette.RANDOM
+                if (random) androidx.appcompat.widget.TooltipCompat.setTooltipText(this, contentDescription)
+                if (isSelected || random) {
+                    val inset = size / 4
+                    setPadding(inset, inset, inset, inset)
+                    setImageResource(if (isSelected) R.drawable.ic_sel_check else R.drawable.ic_palette_random)
+                    setColorFilter(if (!random && Color.luminance(color) > 0.18f) Color.BLACK else Color.WHITE)
+                }
+                setOnClickListener {
+                    dialog.dismiss()
+                    Prefs.setPalette(this@MainActivity, palette)
+                }
+            }
+            swatches.addView(button, size, size)
+        }
+        dialog.show()
     }
 
     // ---- Permission ----

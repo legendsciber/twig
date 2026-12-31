@@ -9,8 +9,7 @@ extern "C" {
 #include "libsmb2/include/smb2/smb2.h"
 #include "libsmb2/include/smb2/libsmb2.h"
 #include "libsmb2/include/smb2/libsmb2-raw.h"
-#include "libsmb2/include/smb2/libsmb2-dcerpc.h"
-#include "libsmb2/include/smb2/libsmb2-dcerpc-srvsvc.h"
+#include "libsmb2/include/smb2/libsmb2-share-enum.h"
 }
 
 #include <fcntl.h>
@@ -229,6 +228,45 @@ Java_com_twig_fs_smb_NativeSmbClient_nativePread(
     return n;
 }
 
+// Dedicated editor handles: no truncation, no append flag, and no reconnect/replay.
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_twig_fs_smb_NativeSmbClient_nativeOpenEdit(JNIEnv* env, jobject, jlong handle, jstring jPath) {
+    if (!handle) return 0;
+    auto* ctx = reinterpret_cast<smb2_context*>(handle);
+    const char* path = jstr(env, jPath);
+    smb2fh* fh = smb2_open(ctx, path, O_RDWR);
+    reljstr(env, jPath, path);
+    return reinterpret_cast<jlong>(fh);
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_com_twig_fs_smb_NativeSmbClient_nativePwrite(JNIEnv* env, jobject, jlong handle, jlong fhHandle,
+        jlong position, jbyteArray jBuf, jint offset, jint length) {
+    if (!handle || !fhHandle || position < 0 || length < 0) return -1;
+    auto* data = static_cast<uint8_t*>(malloc(static_cast<size_t>(length)));
+    if (!data) return -1;
+    env->GetByteArrayRegion(jBuf, offset, length, reinterpret_cast<jbyte*>(data));
+    if (env->ExceptionCheck()) { free(data); return -1; }
+    int result = smb2_pwrite(reinterpret_cast<smb2_context*>(handle), reinterpret_cast<smb2fh*>(fhHandle),
+        data, static_cast<uint32_t>(length), static_cast<uint64_t>(position));
+    free(data);
+    return result;
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_com_twig_fs_smb_NativeSmbClient_nativeFtruncate(JNIEnv*, jobject, jlong handle, jlong fhHandle, jlong size) {
+    if (!handle || !fhHandle || size < 0) return -1;
+    return smb2_ftruncate(reinterpret_cast<smb2_context*>(handle), reinterpret_cast<smb2fh*>(fhHandle), static_cast<uint64_t>(size));
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_com_twig_fs_smb_NativeSmbClient_nativeFsync(JNIEnv*, jobject, jlong handle, jlong fhHandle) {
+    if (!handle || !fhHandle) return -1;
+    return smb2_fsync(reinterpret_cast<smb2_context*>(handle), reinterpret_cast<smb2fh*>(fhHandle));
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_com_twig_fs_smb_NativeSmbClient_nativeCloseEdit(JNIEnv*, jobject, jlong handle, jlong fhHandle) {
+    if (!handle || !fhHandle) return -1;
+    return smb2_close(reinterpret_cast<smb2_context*>(handle), reinterpret_cast<smb2fh*>(fhHandle));
+}
+
 // ── write ───────────────────────────────────────────────────────────────────
 
 extern "C"
@@ -376,35 +414,22 @@ Java_com_twig_fs_smb_NativeSmbClient_nativeListShares(
     if (!handle) return nullptr;
     auto* ctx = reinterpret_cast<smb2_context*>(handle);
 
-    struct srvsvc_NetrShareEnum_rep* rep = smb2_share_enum_sync(ctx, SHARE_INFO_1);
+    struct smb2_share_enum_reply* rep = smb2_share_enum_sync(ctx, SMB2_SHARE_INFO_1);
     if (!rep) {
         LOGE("smb2_share_enum_sync failed: %s", smb2_get_error(ctx));
         return nullptr;
     }
-    if (rep->status != 0) {
-        LOGE("NetrShareEnum status 0x%08x", rep->status);
-        smb2_free_data(ctx, rep);
-        return nullptr;
-    }
 
-    struct srvsvc_SHARE_INFO_1_CONTAINER* ctr = &rep->ses.ShareInfo.Level1;
-    uint32_t count = 0;
-    if (ctr->Buffer) {
-        // EntriesRead is what the server claims; max_count is what the decoder really
-        // allocated. Trusting the former alone would walk off the end of a short reply.
-        count = ctr->EntriesRead < ctr->Buffer->max_count ? ctr->EntriesRead
-                                                          : ctr->Buffer->max_count;
-        if (!ctr->Buffer->share_info_1) count = 0;
-    }
+    uint32_t count = rep->share_info.info_1 ? rep->entries_read : 0;
 
     jclass strClass = env->FindClass("java/lang/String");
     jobjectArray result = strClass ? env->NewObjectArray((jsize) count, strClass, nullptr) : nullptr;
 
     for (uint32_t i = 0; result && i < count; i++) {
-        struct srvsvc_SHARE_INFO_1* si = &ctr->Buffer->share_info_1[i];
+        struct smb2_share_info_1* si = &rep->share_info.info_1[i];
         char suffix[32];
         snprintf(suffix, sizeof(suffix), "\t%u", (unsigned) si->type);
-        if (!setListEntry(env, result, (jsize) i, si->netname.utf8 ? si->netname.utf8 : "", suffix))
+        if (!setListEntry(env, result, (jsize) i, si->netname ? si->netname : "", suffix))
             result = nullptr;
     }
 

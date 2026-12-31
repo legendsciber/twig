@@ -345,8 +345,8 @@ object Prefs {
         sp(ctx).edit().putInt("audio_cache_count", n.coerceIn(1, 20)).apply()
     }
 
-    /** Code viewer color theme (CodeHighlighter.THEMES index), default 0 = Monokai. */
-    fun codeTheme(ctx: Context): Int = sp(ctx).getInt("code_theme", 0)
+    /** Code color theme: -1 follows Twig; nonnegative values retain fixed theme indices. */
+    fun codeTheme(ctx: Context): Int = sp(ctx).getInt("code_theme", -1)
 
     fun setCodeTheme(ctx: Context, i: Int) {
         sp(ctx).edit().putInt("code_theme", i).apply()
@@ -556,10 +556,21 @@ object Prefs {
      * watching is the default expectation for series; users who don't want it turn
      * it off once, but defaulting off makes the feature invisible to most people.
      */
+    fun playFolderMusic(ctx: Context): Boolean = sp(ctx).getBoolean("play_folder_music", true)
+
+    fun setPlayFolderMusic(ctx: Context, on: Boolean) {
+        sp(ctx).edit().putBoolean("play_folder_music", on).apply()
+    }
+
     fun autoNextEpisode(ctx: Context): Boolean = sp(ctx).getBoolean("auto_next_ep", true)
 
     fun setAutoNextEpisode(ctx: Context, on: Boolean) {
         sp(ctx).edit().putBoolean("auto_next_ep", on).apply()
+    }
+
+    fun groupListThumbs(ctx: Context): Boolean = sp(ctx).getBoolean("group_list_thumbs", true)
+    fun setGroupListThumbs(ctx: Context, on: Boolean) {
+        sp(ctx).edit().putBoolean("group_list_thumbs", on).apply()
     }
 
     fun thumbs(ctx: Context): Boolean = sp(ctx).getBoolean("thumbs_on", false)
@@ -761,7 +772,7 @@ object Prefs {
     /** Signature of preferences that affect main UI layout; when it changes after
      * returning from settings, MainActivity recreates. */
     fun uiSignature(ctx: Context): String = listOf(
-        density(ctx), textSize(ctx), thumbs(ctx), thumbsGrid(ctx), thumbsGridNames(ctx), gridCell(ctx), thumbsPlaybackProgress(ctx),
+        palette(ctx), density(ctx), textSize(ctx), thumbs(ctx), groupListThumbs(ctx), thumbsGrid(ctx), thumbsGridNames(ctx), gridCell(ctx), thumbsPlaybackProgress(ctx),
         showHidden(ctx), currentUserInternalStorageOnly(ctx), rowDivider(ctx), autoTreeIndent(ctx), allowMultipleExpandedNodes(ctx), paneLayout(ctx), tapRowToSelect(ctx), sniffTypes(ctx), dateFormat(ctx), folderCounts(ctx), folderCountsLocalOnly(ctx), unixPermissions(ctx), unixPermissionsOctal(ctx), trashEnabled(ctx), toolbarAtBottom(ctx), hideTitleBarPortrait(ctx), hidePathBarSinglePane(ctx), pathBarAtBottom(ctx),
     ).joinToString(",")
 
@@ -823,6 +834,29 @@ object Prefs {
         val id = java.util.UUID.randomUUID().toString()
         sp(ctx).edit().putString("device_id", id).apply()
         return id
+    }
+
+    fun paletteChoice(ctx: Context): AppTheme.Palette {
+        val saved = sp(ctx).getString("theme_palette", null)
+        return AppTheme.Palette.entries.firstOrNull { it.name == saved } ?: AppTheme.Palette.GREEN
+    }
+
+    private var sessionPalette = randomPalette()
+
+    private fun randomPalette() = AppTheme.Palette.entries.filterNot { it == AppTheme.Palette.RANDOM }.random()
+
+    fun palette(ctx: Context): AppTheme.Palette =
+        paletteChoice(ctx).let { if (it == AppTheme.Palette.RANDOM) sessionPalette else it }
+
+    fun shufflePalette() {
+        sessionPalette = randomPalette()
+    }
+
+    fun setPalette(ctx: Context, choice: AppTheme.Palette) {
+        if (paletteChoice(ctx) == choice) return
+        if (choice == AppTheme.Palette.RANDOM) shufflePalette()
+        sp(ctx).edit().putString("theme_palette", choice.name).apply()
+        AppTheme.changePalette(ctx)
     }
 
     /** Theme choice: AppCompatDelegate.MODE_NIGHT_* or AppTheme.MODE_OLED / MODE_SYSTEM_OLED. */

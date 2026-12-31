@@ -123,7 +123,11 @@ Both pickers follow `Prefs.fullscreen` through `StatusBarFullscreen`, including
 resume and window-focus changes.
 Copy/move and compression confirmation default to the other pane's directory
 but can choose another writable directory directly in the opposite resident pane.
-Main temporarily pins that pane active and shows a destination bar; source touch,
+For copy, move, compression and extraction, confirming or cancelling restores the opposite
+pane's original directory and expanded branches only if the current directory was
+expanded when browsing began and was outside the favorite root rows. Otherwise the
+pane keeps its last browsed location. Main temporarily pins that pane active and
+shows a destination bar; source touch,
 keyboard/accessibility focus and destructive/context actions are blocked while choosing.
 Copy/move choose missing/read-only defaults first, followed by confirmation; Cancel/Back returns
 to the source, restoring an existing confirmation or keeping the checked files.
@@ -335,8 +339,8 @@ directory); repeated failures identify the next entry independently. During extr
 “Skip later failures” and choosing “Skip this item” also skips subsequent failed entries that can
 be skipped individually. Archive stream failures without an entry still stop the operation.
 Completion feedback reports the number of failed entries skipped. `TransferCheckpoint` belongs
-to that operation in memory only; there is no task history or persisted queue. Completed roots/files are skipped on retry; owned UUID
-`.twigpart` siblings retain partial bytes until retry, success, cancellation or dismissal.
+to that operation in memory only; there is no task history or persisted queue. Completed roots/files are skipped on retry; owned
+`twig-<UUID>.twigpart` siblings (visible to FTP listings that omit dotfiles) retain partial bytes until retry, success, cancellation or dismissal.
 `ResumableWrite` is an explicit optional capability (local direct paths, FTP, SFTP, SMB1/2/3, NFSv3/v4);
 other destinations use `SafeWrite` and restart incomplete files. Resume requires known source
 size and modification time. Original targets survive interrupted writes; only a complete

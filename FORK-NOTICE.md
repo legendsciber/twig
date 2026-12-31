@@ -9,6 +9,7 @@ maintained by legendsciber.
   and video player, 5-second double-tap seeking in the video player, horizontal
   swipe media paging, slide previews across media types, seek-bar frame
   scrubbing, video pinch/zoom, deeper photo zoom, related tests, documentation
+  upstream Twig 1.20.1 sync, deeper video/photo zoom with focus and pan,
   and a GitHub Actions build/release workflow.
 - The CI workflow builds the `libre` flavor, which excludes the UnRAR-licensed
   component as recommended in [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md).

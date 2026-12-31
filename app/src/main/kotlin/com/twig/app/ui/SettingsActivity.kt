@@ -28,6 +28,11 @@ import com.twig.app.Privileged
 import com.twig.app.R
 import com.twig.app.MediaPrefStore
 import rikka.shizuku.Shizuku
+import com.twig.app.ui.share.PickerActivity
+import com.twig.app.ui.terminal.TermColors
+import com.twig.app.ui.terminal.TerminalFont
+import com.twig.app.ui.player.AudioCache
+import com.twig.app.ui.player.SubtitleSizeUi
 
 /**
  * Standalone settings page (hand-written layout, no preference library): display
@@ -319,6 +324,11 @@ class SettingsActivity : TwigActivity() {
             get = { Prefs.thumbsGrid(this) },
             set = { Prefs.setThumbsGrid(this, it) },
         )
+        switchRow(
+            getString(R.string.settings_group_list_thumbs), null,
+            get = { Prefs.groupListThumbs(this) },
+            set = { Prefs.setGroupListThumbs(this, it) },
+        )
         // Cell size, not column count: the column count is this divided into the pane's width, so one tier
         // reads the same on a phone and on a tablet. Settings page only -- it is set once, and the top-bar
         // menu is reserved for what gets flipped several times a day.
@@ -593,6 +603,11 @@ class SettingsActivity : TwigActivity() {
         }
 
         section(getString(R.string.settings_section_music))
+        switchRow(
+            getString(R.string.settings_play_folder_music), null,
+            get = { Prefs.playFolderMusic(this) },
+            set = { Prefs.setPlayFolderMusic(this, it) },
+        )
         val cacheCounts = intArrayOf(3, 5, 8, 10, 15)
         choiceRow(
             getString(R.string.settings_audio_cache_count),

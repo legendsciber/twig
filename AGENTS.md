@@ -39,8 +39,20 @@ read it when present. Keep one shared guide rather than per-agent copies.
 
 # Example JVM module tests; choose checks appropriate to the changed modules
 ./gradlew :fs-network:test
+
+# All module unit tests + app full-release suite; logs in build/test-logs/
+tools/test-all.sh
+
+# F-Droid reproducibility check: signed reference vs recipe rebuild; logs in build/repro-logs/
+tools/check-reproducibility.sh
 ```
 
+- `tools/test-all.sh` runs every module's unit tests plus `:app:testFullReleaseUnitTest`,
+  prints a per-module summary and writes full logs to `build/test-logs/`; PR CI runs
+  it. `tools/check-reproducibility.sh` builds the signed libre reference and an
+  unsigned F-Droid-recipe rebuild from fresh checkouts, compares them with
+  `apksigcopier` and verifies the reference; it needs `keystore.properties`, and
+  `--ref <commit-or-tag>` checks an existing release.
 - Never trust a pipeline's exit code alone: a failed build can leave the previous APK.
   Confirm `versionName` is the build just made before installing.
 - Test builds do not bump `versionCode` or `versionName`. Small UI iterations need
@@ -86,6 +98,11 @@ in the task references below.
 ## Conventions
 
 - **Size first**: avoid heavyweight dependencies; measure APK impact before adding one.
+- **Code organization**: group code by responsibility and keep tightly coupled
+  state transitions together. Extend existing components when the feature fits.
+  Extract a component when it owns distinct state, a lifecycle or substantial
+  self-contained logic. Avoid splitting files to meet a line count, adding layers
+  of forwarding methods or widening visibility just to move code between files.
 - **Filesystem APIs**: `resolve()` navigates and may return an optimistic stub;
   `stat()` reads real metadata; `exists()` tests existence. For many entries in one
   directory, list once. Match paths rather than display names. Never interpret a
@@ -111,6 +128,8 @@ in the task references below.
   it in all supported locale directories. Omit locale entries identical to the
   default so Android can use the fallback. This includes helpers with a Context,
   such as `FileInfo`, `GitVfs` and `SafFileSystem`.
+- Group new string resources by feature in the default and localized files. Place
+  translations alongside the corresponding feature strings in each locale.
 - Native + English language labels (`language_zh`, `language_en`, etc.) are
   `translatable="false"` and live only in default `values/strings.xml`;
   `language_system` is translated. Keep `LanguagePref` and `xml/locales_config.xml`
@@ -133,6 +152,7 @@ in the task references below.
 | HTTP/WebDAV service, discovery, sharing scope, protocol behavior | [WiFi sharing](docs/engineering/wifi-sharing.md) |
 | Persistent filesystem observations, coverage, generations and planned integration | [Local file index](docs/engineering/local-file-index-design.md) |
 | SQLite consistency, limits, future editing boundaries | [SQLite browser](docs/sqlite-browser.md) |
+| Large-file editor architecture, encoding, search, saving and device checks | [Editor guide](docs/large-file-editor.md) |
 | User gestures and buttons | [English](docs/buttons-and-gestures.md) / [Chinese](docs/buttons-and-gestures.zh-CN.md) |
 
 ## Hard-won lessons — read before changing the matching area

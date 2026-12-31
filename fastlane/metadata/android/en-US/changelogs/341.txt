@@ -1,2 +1,5 @@
-- Builds are now signed with the fork's persistent signing key, so future releases can be installed as updates over each other.
-- One-time note: releases up to 1.21.0 used temporary CI debug keys. Back up your data, uninstall the old build once, then install this release.
+Add blue, orange, and purple palettes for Light, Dark, and OLED modes.
+Move viewer search to the bottom. Show match counts in the text editor and expand Replace when needed.
+Copy Hex bytes without spaces, jump to octal offsets, and tap invalid Hex input to see the error.
+Recognize more text formats and fix keyboard activation and search highlights in the text editor.
+Stop manual image paging at the first and last images.

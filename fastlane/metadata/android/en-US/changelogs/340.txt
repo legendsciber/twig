@@ -1,4 +1,5 @@
-- Dragging the seek bar pauses playback, previews the frame under your finger live, and resumes from the released position.
-- Video, photo and mixed transitions now slide in the next item's preview instead of switching abruptly; vertical swipes no longer page photos.
-- Added video pinch-to-zoom (1x-4x); double-tap the middle of the video to cycle zoom 1x-2x-3x-4x.
-- Increased maximum pinch zoom for photos.
+Fix a Hex editor crash and preserve malformed UTF-8 bytes when editing.
+Edit large text files with a new native editor, regex find and replace, undo/redo, line jumps, and swipeable shortcut keys.
+Edit byte ranges in Hex, jump to an offset, and replace matches.
+Browse active Twig shares from Android’s file picker, with optional write access.
+Target Android 16 and improve Markdown and HTML preview search.

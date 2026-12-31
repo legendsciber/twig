@@ -16,7 +16,7 @@ restic are all implemented from scratch.
 
 If you enjoy Twig or find it useful, consider giving it a ⭐ or sharing it.
 
-**Version 1.21.1** (versionCode 341) · minSdk 24 / targetSdk 34 / compileSdk 36 ·
+**Version 1.22.0** (versionCode 344) · minSdk 24 / targetSdk 36 / compileSdk 36 ·
 [GPL-3.0](LICENSE)
 
 [Download](#download) · [Buttons and Gestures](docs/buttons-and-gestures.md) · [Support](#support)
@@ -116,7 +116,7 @@ S3, NFS, restic repositories and Jellyfin/Emby libraries expand in place. Keep t
 sources side by side: compress an SMB folder into a local zip, or copy a file
 from a remote archive straight to an FTP server.
 
-**Small and resource-conscious.** The 1.19.0 full build's arm64-v8a download measures 9.11 MiB,
+**Small and resource-conscious.** The 1.20.0 full build's arm64-v8a download measures 8.64 MiB,
 including the terminal, network backends and media player. Dependencies are added
 only after their APK cost is measured.
 
@@ -144,7 +144,7 @@ only after their APK cost is measured.
   when ordinary permissions fall short; protected paths can participate in the
   same copy, search and thumbnail workflows as other directories.
 - **Viewers and a dedicated music player.** Read and edit text in its original
-  encoding, inspect bytes in hex, or preview documents and media from the source
+  encoding, edit bytes in Hex, or preview documents and media from the source
   you are browsing. Local and network music can share playlists, with waveform
   seeking, synchronised bilingual lyrics and background playback.
 - **Make websites your own.** Keep a self-hosted dashboard or web player alongside
@@ -156,32 +156,27 @@ only after their APK cost is measured.
 
 ## Size
 
-Measured on the signed 1.19.0 release APKs (R8 + resource shrinking; MiB = 1,048,576 bytes):
+Measured on the signed 1.20.0 release APKs (R8 + resource shrinking; MiB = 1,048,576 bytes):
 
 | | Size |
 |---|---|
-| Full APK (`arm64-v8a` + `x86_64`) | 11.12 MiB |
-| Libre APK (`arm64-v8a` + `x86_64`) | 11.09 MiB |
-| **Full APK, `arm64-v8a` only** | **9.11 MiB** |
-| Full APK, `x86_64` only | 9.23 MiB |
-| Full APK, `armeabi-v7a` only | 8.88 MiB |
+| Full APK (`arm64-v8a` + `x86_64`) | 10.70 MiB |
+| Libre APK (`arm64-v8a` + `x86_64`) | 10.71 MiB |
+| **Full APK, `arm64-v8a` only** | **8.64 MiB** |
+| Full APK, `x86_64` only | 8.78 MiB |
+| Full APK, `armeabi-v7a` only | 8.43 MiB |
 
 Where it goes (compressed entries inside the full `arm64-v8a` APK):
 
 | Component | Size |
 |---|---|
-| `classes*.dex` (all our code plus every JVM dependency) | 3.60 MiB |
+| `classes*.dex` (all our code plus every JVM dependency) | 4.09 MiB |
 | `libffmpegJNI.so` | 1.39 MiB |
-| Bouncy Castle data files | 1.18 MiB |
-| Resources (`resources.arsc` + `res`) | 2.18 MiB |
-| `libsamba_jni.so` (libsmb2) | 181 KiB |
-| `libtwig_nfs.so` (libnfs) | 162 KiB |
-| `libtwigzstd` / `libtermux` / `libtwigpty` | 111 KiB |
-
-Of the Bouncy Castle data, 1.16 MiB is three lookup tables for the `picnic`
-post-quantum signature scheme (`lowmcL{1,3,5}.bin.properties`). Twig pulls in the
-full Bouncy Castle only because Android's cut-down build lacks X25519, so this is
-1.16 MiB of pure dead weight — see the roadmap.
+| Bouncy Castle data files | 30 KiB |
+| Resources (`resources.arsc` + `res`) | 2.36 MiB |
+| `libsamba_jni.so` (libsmb2) | 194 KiB |
+| `libtwig_nfs.so` (libnfs) | 171 KiB |
+| `libtwigzstd` / `libtermux` / `libtwigpty` | 115 KiB |
 
 Because every source is a separate Gradle module, a build can drop what it does
 not need — omitting media playback and the network sources removes the large
@@ -250,21 +245,20 @@ parsing and decompression.
 
 The compression dialog remembers the last ZIP, 7z or tar.gz format and Fast / Standard / Store level across launches, even if cancelled. Store with tar.gz creates a plain `.tar`. Choose a destination in the opposite pane or save beside the sources. Password-protected 7z encrypts file names by default, with an option to leave them visible. ZIP file names remain visible.
 
-### New in 1.19
+### New in 1.20
 
-- **File indexes:** build or import indexes for offline browsing, instant search and space analysis. Use [twig-index](tools/twig-index/README.md) to generate portable indexes on a server.
-- **Instant search:** open it from a home-screen shortcut, find files across indexed libraries, and see recently added media.
-- **SQLite editing:** browse views, edit local table rows, and confirm SQL changes before applying them.
-- **File actions:** customize which file and folder menu items appear and in what order. Edit Unix permissions, UID and GID.
-- **Wi-Fi sharing:** drop folders to upload them and choose how to handle name conflicts.
-- **Other changes:** Git rows show added and deleted line counts, Markdown previews support more HTML tags and configurable soft breaks, and Swedish is available.
-- **RAR:** Libre now uses unrar5j for read-only RAR.
+- **Large-file editing:** edit text with search, regex replacement, undo/redo, line jumps and encoding selection. Text and Hex editors save changed ranges where supported.
+- **Hex editing:** edit byte ranges, jump to offsets and search or replace matches.
+- **Sharing:** access active shares from the Android file picker, with optional write access.
+- **Other changes:** Android 16 support, new color palettes, improved preview search and SFTP login.
 
 ### Browsing
 
 - **Keep branches open:** tap a folder icon to pin its branch while opening others; tap it again to collapse and unpin. Display settings can also allow multiple expanded branches without pinning.
 - **Path buttons:** tap the address bar to reveal ancestor buttons; tap a parent to show its direct children. Automatic tree indentation reclaims space as ancestors scroll away. Display settings can hide the toolbar or the single-pane address bar, or place the address bar below the file list.
 - **More storage roots:** internal and removable storage can be hidden or reordered; additional shared-profile storage roots appear beside primary storage when available.
+- **File indexes and instant search:** long-press a supported directory and choose **Generate index**. Browse saved indexes under **Index**, even when the source is offline; use complete indexes for properties and storage usage. Long-press Search to search indexed names as you type alongside the system media library, filter libraries and entry types, or see recently added media when the query is empty. Search is also available from Twig’s launcher shortcuts.
+- **Server-side indexes:** [twig-index](tools/twig-index/README.md) is a standalone Rust CLI that scans a server directory and writes `.twigindex.db` without an Android SDK or database service. Build it and run `twig-index /srv/media`, then long-press that directory in Twig and choose **Import index**. The [twig-index guide](tools/twig-index/README.md) covers ARM64 builds, scheduled updates and its terminal browser, search and space-usage tools.
 - **SQLite:** browse tables and views in the tree, search and filter rows, inspect BLOBs and export CSV. Edit local table rows and confirm SQL changes before applying them. See [SQLite browsing](docs/sqlite-browser.md) for source and size limits.
 - **One complete tree.** Top-level nodes include internal storage, root, private space,
   removable storage, trash, LAN (SMB), FTP, SSH, WebDAV, S3, NFS, media servers, document trees,
@@ -320,6 +314,7 @@ The compression dialog remembers the last ZIP, 7z or tar.gz format and Fast / St
 - **Long-press shortcuts** on browser controls: copy/move/compress immediately, create
   a text file, apply numbered renames, open directory sorting or refresh
   selected thumbnails. Terminal and music controls also offer direct actions.
+- **File and folder menus** can be customized in Settings: choose which actions appear and their order. On supported sources, properties also allow editing Unix permissions, UID and GID.
 - **Directory details** include optional direct folder/file counts, with a local-only
   scope by default. Empty local directories hide their expand indicators. Symbolic links
   show badges and target paths; Unix properties and optional permission rows are available
@@ -505,7 +500,8 @@ all work the same way.
 - **Animated images:** GIF and animated WebP play in the image viewer on Android 9+.
 - Text viewer with hand-written syntax highlighting, multiple themes, pinch-to-zoom and
   a Markdown preview mode. Text and Markdown support right-to-left text. Place
-  text line numbers on either side or hide them.
+  text line numbers on either side or hide them. Markdown preview supports additional HTML tags
+  and configurable soft line breaks.
 - **Text encoding is a preference, not a guess**: one decoder (`TextCodec`) tries BOM,
   then strict UTF-8, then the fallbacks you ordered (GB18030 by default). Editing is not
   limited to UTF-8 — a file is written back in the encoding it was read with, and if the
@@ -633,7 +629,8 @@ here, and `org.json` ships with Android.
 
 - `:git-lite` implements `GitRepo`, `ObjectStore`, `IndexFile` and a patience
   `Diff` from scratch
-- Status and history views, side-by-side diff sharing the text viewer's highlighter
+- Status and history views, side-by-side diff sharing the text viewer's highlighter;
+  Git rows show added and deleted line counts
 - Local repositories read directly; SFTP repositories over remote `git` exec
 - **Worktrees and submodules** handled properly, including the case where the
   absolute path recorded in `gitdir:` does not exist on this machine
@@ -644,7 +641,7 @@ here, and `org.json` ships with Android.
 
 A minimal HTTP/1.1 server written directly on `ServerSocket` — no new dependency.
 Point a browser at the device for a file listing with range downloads and
-drag-and-drop upload; the same port also speaks **WebDAV**, so Finder, Windows
+drag-and-drop file and folder uploads with conflict handling; the same port also speaks **WebDAV**, so Finder, Windows
 Explorer or another copy of Twig can mount it. **Read-only by default**, optional
 Basic auth, foreground service with a Wi-Fi lock, and UDP discovery so another
 Twig can find it and save it as a connection.
@@ -728,9 +725,15 @@ command-line option takes precedence). Published builds should use your own rele
 Tests:
 
 ```bash
-./gradlew :core-fs:test :fs-archive:test :fs-network:test :fs-restic:test :git-lite:test
-./gradlew :app:testFullReleaseUnitTest
+tools/test-all.sh
 ```
+
+The script runs all module unit tests and the app's full-release suite with JDK 21,
+writing logs to `build/test-logs/` and printing a concise summary. To run individual
+tasks, use `./gradlew :fs-network:test` or `./gradlew :app:testFullReleaseUnitTest`.
+
+To verify that a clean libre rebuild matches the F-Droid recipe, run
+`tools/check-reproducibility.sh` (logs in `build/repro-logs/`).
 
 Notes: build-tools are pinned to 36.1.0; only `arm64-v8a` and `x86_64` ABIs are
 built by default. The opt-in ABI split also builds `armeabi-v7a` APKs.
@@ -831,10 +834,6 @@ Supported EVM networks: Ethereum, Base, Arbitrum and BNB Chain.
 ## Roadmap
 
 - `:fs-cloud` — Google Drive / Dropbox / OneDrive over plain REST, no vendor SDKs
-- Global search
-- Size: drop the 1.2 MB of Bouncy Castle `picnic` lookup tables, or replace the
-  whole dependency with Conscrypt — either way it needs on-device verification
-  that the SSH handshake still finds X25519
 
 ---
 
@@ -968,5 +967,8 @@ Supported EVM networks: Ethereum, Base, Arbitrum and BNB Chain.
 - **1.18** — Pinned branches, ancestor path buttons and automatic tree indentation.
   In-tree SQLite browsing and queries, GIF and animated WebP playback on Android 9+,
   on-demand remote RAR reads and initial NFS support.
+- **1.19** — File indexes for offline browsing, instant search and space analysis;
+  SQLite row editing, configurable file actions and Unix metadata editing. Wi-Fi sharing
+  gained folder uploads, and the libre RAR reader switched to unrar5j.
 
 </details>

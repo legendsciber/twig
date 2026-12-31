@@ -1,0 +1,5 @@
+- Synced with upstream Twig 1.20.1: Android 16 target, new text editor, Hex and Markdown/HTML improvements.
+- Media paging: the current video slides out while the next item's preview slides in; paging stops at folder ends.
+- Video zoom: pinch around the pinch point up to 10x, double-tap the middle for 1x/3x/6x/10x, drag to pan while zoomed.
+- Photo pinch zoom now reaches 10x; vertical swipes no longer page.
+- Seek bar scrubbing pauses, previews frames live, and resumes on release.

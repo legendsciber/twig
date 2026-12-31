@@ -49,6 +49,92 @@ class AppThemeTest {
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
     }
 
+    @Test fun `random palette keeps the chosen colors across mode changes and can be pinned`() {
+        Prefs.setPalette(app, AppTheme.Palette.RANDOM)
+        val picked = Prefs.palette(app)
+        assertNotEquals(AppTheme.Palette.RANDOM, picked)
+        assertEquals(AppTheme.Palette.RANDOM, Prefs.paletteChoice(app))
+        Prefs.setThemeMode(app, AppTheme.MODE_OLED)
+        assertEquals(picked, Prefs.palette(app))
+        Prefs.setPalette(app, picked)
+        assertEquals(picked, Prefs.paletteChoice(app))
+    }
+
+    @Test
+    @Config(qualifiers = "notnight")
+    fun `palette selection recreates the screen and can restore the default green`() {
+        val controller = Robolectric.buildActivity(Screen::class.java).setup()
+        val green = Color.rgb(46, 125, 50)
+        assertEquals(AppTheme.Palette.GREEN, Prefs.palette(app))
+        assertEquals(green, controller.get().getColor(R.color.toolbar))
+
+        Prefs.setPalette(controller.get(), AppTheme.Palette.ORANGE)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(Color.rgb(204, 70, 0), controller.get().getColor(R.color.toolbar))
+        assertEquals(Color.rgb(204, 70, 0), controller.get().getColor(R.color.path_bar))
+        assertEquals(Color.rgb(204, 70, 0), controller.get().getColor(R.color.path_bar_active))
+        assertEquals(Color.rgb(255, 228, 211), controller.get().getColor(R.color.selected))
+
+        Prefs.setPalette(controller.get(), AppTheme.Palette.GREEN)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(green, controller.get().getColor(R.color.toolbar))
+        assertEquals(green, app.getColor(R.color.primary))
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    @Config(qualifiers = "notnight")
+    fun `yellow separates icons from darker text and monochrome uses charcoal in daylight`() {
+        Prefs.setPalette(app, AppTheme.Palette.YELLOW)
+        assertEquals(Color.rgb(239, 166, 0), app.getColor(R.color.primary))
+        assertNotEquals(app.getColor(R.color.primary), app.getColor(R.color.primary_text))
+        assertEquals(app.getColor(R.color.toolbar), app.getColor(R.color.path_bar_active))
+        Prefs.setPalette(app, AppTheme.Palette.MONOCHROME)
+        assertEquals(Color.rgb(80, 80, 80), app.getColor(R.color.primary))
+        assertEquals(Color.rgb(80, 80, 80), app.getColor(R.color.primary_text))
+    }
+
+    @Test fun `yellow and monochrome preserve dark and OLED bars`() {
+        Prefs.setPalette(app, AppTheme.Palette.YELLOW)
+        assertEquals(app.getColor(R.color.folder), app.getColor(R.color.primary))
+        assertEquals(app.getColor(R.color.palette_toolbar), app.getColor(R.color.toolbar))
+        Prefs.setPalette(app, AppTheme.Palette.MONOCHROME)
+        assertEquals(Color.rgb(184, 184, 184), app.getColor(R.color.primary))
+        Prefs.setThemeMode(app, AppTheme.MODE_OLED)
+        assertEquals(Color.BLACK, app.getColor(R.color.toolbar))
+        assertEquals(Color.rgb(184, 184, 184), app.getColor(R.color.primary))
+    }
+
+    @Test fun `orange keeps gray bars and separates icons from controls in dark mode`() {
+        Prefs.setThemeMode(app, AppCompatDelegate.MODE_NIGHT_YES)
+        Prefs.setPalette(app, AppTheme.Palette.ORANGE)
+        val controller = Robolectric.buildActivity(Screen::class.java).setup()
+        val activity = controller.get()
+        assertEquals(Color.rgb(28, 28, 28), activity.getColor(R.color.toolbar))
+        assertEquals(Color.rgb(38, 38, 38), activity.getColor(R.color.path_bar))
+        assertEquals(Color.rgb(61, 61, 61), activity.getColor(R.color.path_bar_active))
+        assertEquals(Color.rgb(222, 114, 28), activity.getColor(R.color.primary))
+        assertEquals(Color.rgb(245, 139, 48), activity.getColor(R.color.accent))
+        assertEquals(activity.getColor(R.color.accent), activity.getColor(R.color.action_text))
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun `custom palette keeps OLED bars black and colors selected rows`() {
+        Prefs.setThemeMode(app, AppTheme.MODE_OLED)
+        Prefs.setPalette(app, AppTheme.Palette.PURPLE)
+        val controller = Robolectric.buildActivity(Screen::class.java).setup()
+        val activity = controller.get()
+        assertEquals(Color.BLACK, activity.getColor(R.color.toolbar))
+        assertEquals(Color.BLACK, activity.getColor(R.color.path_bar_active))
+        assertEquals(Color.rgb(191, 154, 255), activity.getColor(R.color.accent))
+
+        val background = activity.resources.getDrawable(R.drawable.row_bg, null)
+        background.applyTheme(activity.theme)
+        background.state = intArrayOf(android.R.attr.state_activated)
+        assertEquals(Color.rgb(55, 46, 89), (background.current as GradientDrawable).color!!.defaultColor)
+        controller.pause().stop().destroy()
+    }
+
     @Test fun `OLED cold start resolves black colors in code XML backgrounds and dialogs`() {
         Prefs.setThemeMode(app, AppTheme.MODE_OLED)
         val controller = Robolectric.buildActivity(Screen::class.java).setup()
@@ -126,7 +212,7 @@ class AppThemeTest {
         background.applyTheme(activity.theme)
         assertEquals(Color.BLACK, (background.current as GradientDrawable).color!!.defaultColor)
         background.state = intArrayOf(android.R.attr.state_activated)
-        assertEquals(activity.getColor(R.color.selected), (background.current as ColorDrawable).color)
+        assertEquals(activity.getColor(R.color.selected), (background.current as GradientDrawable).color!!.defaultColor)
         controller.pause().stop().destroy()
     }
 
