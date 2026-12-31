@@ -54,7 +54,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build libre debug and release APKs
-        run: ./gradlew :app:compileLibreDebugUnitTestKotlin :app:assembleLibreDebug :app:assembleLibreRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+        run: ./gradlew :app:compileLibreDebugUnitTestKotlin :app:assembleLibreDebug :app:assembleLibreRelease -PdebugSign=false --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Prepare APK files
         run: |

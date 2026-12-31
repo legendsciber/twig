@@ -1,0 +1,1 @@
+- Both debug and release APKs are now signed with the fork's persistent key, so every asset installs cleanly over the previous fork release.
